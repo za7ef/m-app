@@ -238,10 +238,18 @@ func serveStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f := files[idx]
-	primeFile(t, f, h.HexString()+"/"+strconv.Itoa(idx))
+	// thumb=1: scrub-preview frame requests. Tiny read-ahead so they never compete with playback for long.
+	thumb := r.URL.Query().Get("thumb") == "1"
+	if !thumb {
+		primeFile(t, f, h.HexString()+"/"+strconv.Itoa(idx))
+	}
 	rd := f.NewReader()
 	defer rd.Close()
-	rd.SetReadahead(readaheadFor(f))
+	if thumb {
+		rd.SetReadahead(1 << 20)
+	} else {
+		rd.SetReadahead(readaheadFor(f))
+	}
 	rd.SetResponsive()
 	rd.SetContext(r.Context())
 	w.Header().Set("Content-Type", mimeOf(f.DisplayPath()))

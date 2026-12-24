@@ -16,6 +16,8 @@ import { Txt, Row, Glass, Press } from '../components/ui';
 import { getSession, setSession } from '../session';
 import { getSubtitles, getStreams, prefetchStreams, streamQuality } from '../addons';
 import { loadSubs } from '../subs';
+import { createThumbs } from '../thumbs';
+import { Image } from 'expo-image';
 import { movieHash, rankSubs, getDelay, saveDelay, subKeyOf } from '../subtools';
 import { createTranslator, GEMINI_MODEL } from '../subtrans';
 import { getLang } from '../i18n';
@@ -341,6 +343,21 @@ export default function Player() {
     player.play();
   };
 
+  // Scrub preview frames for the current source (works with both the native player and VLC).
+  const thumbsRef = useRef(null);
+  useEffect(() => {
+    if (!s.url) return;
+    const th = createThumbs(s.url, { headers: s.headers, local: isLocalStream(s.url), offline: !!s.offline });
+    thumbsRef.current = th;
+    return () => { th.release(); if (thumbsRef.current === th) thumbsRef.current = null; };
+  }, [s.url]);
+  const pregen = useRef(null);
+  useEffect(() => {
+    if (!dur || cur < 20 || pregen.current === s.url) return;
+    pregen.current = s.url;
+    thumbsRef.current?.pregenerate(dur);
+  }, [Math.floor(cur / 10)]);
+
   // Repeated skip taps are added up and sent as one seek, so the engine fetches only the final spot.
   const skipAcc = useRef({ d: 0, tm: null });
   const seek = (d) => {
@@ -452,6 +469,7 @@ export default function Player() {
           {/* bottom */}
           <View style={[styles.bottom, { paddingBottom: insets.bottom + 10, paddingHorizontal: 16 + Math.max(insets.left, insets.right) }]}>
             <Scrubber cur={cur} dur={dur} buffered={time?.bufferedPosition || 0} accent={th.accent}
+              thumbs={thumbsRef}
               onSeek={(v) => { player.currentTime = v; poke(); }} onDrag={poke} />
             <Row style={{ justifyContent: 'space-between', marginTop: 4, direction: 'ltr' }}>
               <Txt size={12} style={{ color: '#ddd' }}>{fmt(cur)}</Txt>
@@ -633,9 +651,14 @@ function Sheet({ visible, onClose, children }) {
   );
 }
 
-function Scrubber({ cur, dur, buffered, accent, onSeek, onDrag }) {
+function Scrubber({ cur, dur, buffered, accent, onSeek, onDrag, thumbs }) {
   const [w, setW] = useState(1);
   const [drag, setDrag] = useState(null);
+  const [frame, setFrame] = useState(null);
+  useEffect(() => {
+    if (drag == null || !dur) return;
+    thumbs?.current?.request(drag * dur, setFrame);
+  }, [drag == null ? null : Math.round(drag * dur)]);
   const h = useSharedValue(4);
   const ref = useRef({});
   ref.current = { w, dur, onSeek, onDrag };
@@ -647,9 +670,9 @@ function Scrubber({ cur, dur, buffered, accent, onSeek, onDrag }) {
     onPanResponderRelease: (e) => {
       h.value = withTiming(4);
       const f = Math.max(0, Math.min(1, e.nativeEvent.locationX / ref.current.w));
-      setDrag(null); ref.current.onSeek(f * ref.current.dur);
+      setDrag(null); setFrame(null); thumbs?.current?.cancel(); ref.current.onSeek(f * ref.current.dur);
     },
-    onPanResponderTerminate: () => { h.value = withTiming(4); setDrag(null); },
+    onPanResponderTerminate: () => { h.value = withTiming(4); setDrag(null); setFrame(null); thumbs?.current?.cancel(); },
   })).current;
   const frac = drag != null ? drag : dur ? cur / dur : 0;
   const bar = useAnimatedStyle(() => ({ height: h.value, borderRadius: h.value / 2 }));
@@ -660,6 +683,11 @@ function Scrubber({ cur, dur, buffered, accent, onSeek, onDrag }) {
         <View style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${frac * 100}%`, backgroundColor: accent }} />
       </Animated.View>
       <View pointerEvents="none" style={{ position: 'absolute', left: frac * w - 8, width: 16, height: 16, borderRadius: 8, backgroundColor: accent, transform: [{ scale: drag != null ? 1.3 : 1 }] }} />
+      {drag != null && frame ? (
+        <View pointerEvents="none" style={{ position: 'absolute', bottom: 54, left: Math.max(0, Math.min(w - 160, frac * w - 80)), width: 160, height: 90, borderRadius: 10, overflow: 'hidden', borderWidth: 2, borderColor: '#fff', backgroundColor: '#000' }}>
+          <Image source={frame} style={{ width: '100%', height: '100%' }} contentFit="cover" transition={0} />
+        </View>
+      ) : null}
       {drag != null ? <Txt size={13} bold style={{ position: 'absolute', top: -26, left: Math.max(0, Math.min(w - 60, frac * w - 30)), width: 60, textAlign: 'center', color: '#fff' }}>{fmt(drag * dur)}</Txt> : null}
     </View>
   );
