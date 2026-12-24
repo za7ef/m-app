@@ -59,6 +59,9 @@ export default function Player() {
   }, [s.embedUrl]);
   const { width: winW, height: winH } = useWindowDimensions();
   const landscape = winW > winH;
+  // declared before anything assigns them (they used to be declared further down, so every render crashed)
+  const showBackRef = useRef(null);
+  const toggleRotateRef = useRef(null);
   const [backOn, setBackOn] = useState(false);
   const backOp = useSharedValue(0);
   const backTimer = useRef(null);
@@ -91,8 +94,6 @@ export default function Player() {
   // then updated from the player's PLAYER_EVENT messages every ~5 s, on pause/seek, on background and on close.
   // Rules match the native player: no write with an earlier spot before playback reaches the resume point,
   // and >= 90 % counts as finished (saved at the end so it leaves «تابع المشاهدة»).
-  const showBackRef = useRef(null);
-  const toggleRotateRef = useRef(null);
   const embed = useRef({ pending: null, last: 0, target: 0, wrote: false });
   const embedEntry = (pos, dur) => ({ metaId: s.metaId, type: s.type, videoId: s.videoId, name: s.title, poster: s.poster,
     background: s.background, thumb: s.thumb, season: s.season, episode: s.episode, epLabel: s.subtitle, pos, dur, source: s.source });
