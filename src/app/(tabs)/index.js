@@ -63,7 +63,7 @@ export default function Home() {
     return ((first && rows[first.key]?.items) || []).filter(ok);
   }, [rows, cats, profile]);
 
-  const cw = Object.values(progress || {}).sort((a, b) => b.at - a.at).filter((p) => p.pos > 5 && p.pos < (p.dur || 1) * 0.95);
+  const cw = Object.values(progress || {}).sort((a, b) => b.at - a.at).filter((p) => (p.pos > 5 && p.pos < (p.dur || 1) * 0.95) || (p.source?.provider === 'vidapi' && !p.dur)); // a just-opened VidAPI title has no duration yet
 
   const onScroll = useAnimatedScrollHandler((e) => { y.value = e.contentOffset.y; });
   const headerBg = useAnimatedStyle(() => ({ opacity: interpolate(y.value, [0, 160], [0, 1], Extrapolation.CLAMP) }));

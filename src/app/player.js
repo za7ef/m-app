@@ -20,7 +20,7 @@ import { createThumbs } from '../thumbs';
 import { filterSources } from '../hardsub';
 import { Image } from 'expo-image';
 import { WebView } from 'react-native-webview';
-import { isVidApiNav } from '../vidapi';
+import { isVidApiNav, VIDAPI_BRIDGE_JS, parseVidApiMsg } from '../vidapi';
 import { movieHash, rankSubs, getDelay, saveDelay, subKeyOf } from '../subtools';
 import { createTranslator, GEMINI_MODEL } from '../subtrans';
 import { getLang } from '../i18n';
@@ -51,6 +51,35 @@ export default function Player() {
   const s = sess || {};
   const [embedFailed, setEmbedFailed] = useState(false);
   useEffect(() => { setEmbedFailed(false); }, [s.embedUrl]);
+  // VidAPI progress: an entry is written as soon as the title opens (so it shows in history and «تابع المشاهدة»),
+  // then updated from the player's PLAYER_EVENT messages every ~5 s, on pause/seek, on background and on close.
+  // Rules match the native player: no write with an earlier spot before playback reaches the resume point,
+  // and >= 90 % counts as finished (saved at the end so it leaves «تابع المشاهدة»).
+  const embed = useRef({ pending: null, last: 0, target: 0, wrote: false });
+  const embedEntry = (pos, dur) => ({ metaId: s.metaId, type: s.type, videoId: s.videoId, name: s.title, poster: s.poster,
+    background: s.background, thumb: s.thumb, season: s.season, episode: s.episode, epLabel: s.subtitle, pos, dur, source: s.source });
+  const embedCommit = useCallback(() => { const e = embed.current; if (e.pending) { saveProgress(e.pending); e.pending = null; e.last = Date.now(); } }, [saveProgress]);
+  const embedCommitRef = useRef(embedCommit); embedCommitRef.current = embedCommit;
+  useEffect(() => {
+    if (!s.embedUrl || !s.metaId) return;
+    const e = embed.current; e.pending = null; e.last = 0; e.target = s.startAt || 0;
+    const prev = store.watched?.[s.videoId || s.metaId];
+    const keep = prev && prev.dur && prev.pos < prev.dur * 0.9 ? prev.pos : 0; // never write an earlier spot over a saved one
+    saveProgress(embedEntry(Math.max(s.startAt || 0, keep), prev?.dur || 0));
+    const sub = AppState.addEventListener('change', (st) => { if (st !== 'active') embedCommitRef.current(); });
+    return () => { sub.remove(); embedCommitRef.current(); };
+  }, [s.embedUrl]);
+  const onEmbedMessage = useCallback((ev) => {
+    const m = parseVidApiMsg(ev?.nativeEvent?.data);
+    if (!m || !m.dur || !s.metaId) return;
+    const e = embed.current;
+    if (m.status === 'seeked') e.target = 0; // the user moved on purpose
+    if (e.target > 0 && m.pos < e.target - 15) return; // still before the resume point: keep the saved spot
+    e.target = 0;
+    const done = m.status === 'completed' || m.pos >= m.dur * 0.9;
+    e.pending = embedEntry(done ? m.dur : m.pos, m.dur);
+    if (done || m.status === 'paused' || m.status === 'seeked' || Date.now() - e.last >= 5000) embedCommit();
+  }, [s.embedUrl, embedCommit]);
   const mounted = useRef(true);
   useEffect(() => () => { mounted.current = false; }, []);
 
@@ -437,6 +466,8 @@ export default function Player() {
             mediaPlaybackRequiresUserAction={false}
             setSupportMultipleWindows={false}
             originWhitelist={['https://*']}
+            injectedJavaScriptBeforeContentLoaded={VIDAPI_BRIDGE_JS}
+            onMessage={onEmbedMessage}
             onShouldStartLoadWithRequest={(r) => r.isTopFrame === false || isVidApiNav(r.url)}
             onError={() => setEmbedFailed(true)}
             onHttpError={(event) => { if (event.nativeEvent.statusCode >= 400) setEmbedFailed(true); }}
