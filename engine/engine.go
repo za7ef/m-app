@@ -7,6 +7,7 @@
 package mtorrent
 
 import (
+	"context"
 	crand "crypto/rand"
 	"crypto/subtle"
 	"encoding/hex"
@@ -14,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/anacrolix/dht/v2"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -26,6 +28,7 @@ import (
 	"time"
 
 	"github.com/anacrolix/torrent"
+	"github.com/anacrolix/torrent/bencode"
 	"github.com/anacrolix/torrent/metainfo"
 	"github.com/anacrolix/torrent/storage"
 	"golang.org/x/time/rate"
@@ -65,6 +68,14 @@ func Start(dir string, uploadKBps int) (int, error) {
 	cfg.DisableUTP = false
 	cfg.DisableTCP = false
 	cfg.DisablePEX = false
+	// Faster connection set-up at start and after seeks: shorter dial timeouts, more half-open dials, a dial
+	// limiter that doesn't throttle the first burst. uTP, IPv6 and hole punching stay on (library defaults).
+	cfg.NominalDialTimeout = 8 * time.Second
+	cfg.MinDialTimeout = 2 * time.Second
+	cfg.HalfOpenConnsPerTorrent = 40
+	cfg.TotalHalfOpenConns = 150
+	cfg.DialRateLimiter = rate.NewLimiter(20, 40)
+	cfg.PieceHashersPerTorrent = 3
 	cfg.EstablishedConnsPerTorrent = 80 // Stremio's default profile uses 55 and its "fast" profile 200
 	if uploadKBps <= 0 {
 		uploadKBps = 16
@@ -151,7 +162,7 @@ func Add(magnetOrHash string, timeoutSec int) (string, error) {
 	if !strings.HasPrefix(strings.ToLower(m), "magnet:") {
 		m = "magnet:?xt=urn:btih:" + m
 	}
-	t, err := c.AddMagnet(withTrackers(m))
+	t, err := addCached(c, withTrackers(m))
 	if err != nil {
 		return "", err
 	}
@@ -230,11 +241,25 @@ func serveStream(w http.ResponseWriter, r *http.Request) {
 	primeFile(t, f, h.HexString()+"/"+strconv.Itoa(idx))
 	rd := f.NewReader()
 	defer rd.Close()
-	rd.SetReadahead(32 << 20)
+	rd.SetReadahead(readaheadFor(f))
 	rd.SetResponsive()
 	rd.SetContext(r.Context())
 	w.Header().Set("Content-Type", mimeOf(f.DisplayPath()))
 	http.ServeContent(w, r, filepath.Base(f.DisplayPath()), time.Time{}, rd)
+}
+
+// readaheadFor sizes the read-ahead window to roughly 30 s of video, estimated from the file size for a feature
+// length (~90 min) runtime, clamped to 8–48 MiB. A smaller window after a seek gets the first pieces at the new spot
+// sooner; anacrolix still downloads the piece under the playhead first ("now") and the next one ("next").
+func readaheadFor(f *torrent.File) int64 {
+	ra := f.Length() / 180
+	if ra < 8<<20 {
+		ra = 8 << 20
+	}
+	if ra > 48<<20 {
+		ra = 48 << 20
+	}
+	return ra
 }
 
 // primeFile raises only the pieces covering the first 4 MiB (MP4 ftyp/moov, codec init) and the last 8 MiB
@@ -421,7 +446,7 @@ func TrimCache(maxMB int) string {
 	var items []item
 	var total int64
 	for _, e := range entries {
-		if !e.IsDir() || active[e.Name()] {
+		if !e.IsDir() || active[e.Name()] || strings.HasPrefix(e.Name(), ".") { // .meta etc. are not torrent data
 			continue
 		}
 		p := filepath.Join(dir, e.Name())
@@ -571,7 +596,7 @@ func AddAsync(magnetOrHash string) (string, error) {
 	if !strings.HasPrefix(strings.ToLower(m), "magnet:") {
 		m = "magnet:?xt=urn:btih:" + m
 	}
-	t, err := c.AddMagnet(withTrackers(m))
+	t, err := addCached(c, withTrackers(m))
 	if err != nil {
 		return "", err
 	}
@@ -793,3 +818,83 @@ func DownloadStop(infoHash string, fileIdx int) {
 		d.t.Files()[fileIdx].SetPriority(torrent.PiecePriorityNone)
 	}
 }
+
+// ---------- metadata cache ----------
+// The info dictionary of every torrent is saved by info-hash, so opening it again (or after the app restarts) skips
+// the metadata fetch from peers. Downloaded pieces are already remembered by the storage's piece-completion
+// database, so with cached metadata a reopened torrent can serve what it has right away.
+// On a first open, a public .torrent cache is also tried in parallel with the peers (short timeout, best effort).
+
+func metaPath(h metainfo.Hash) string {
+	mu.Lock()
+	d := dataDir
+	mu.Unlock()
+	return filepath.Join(d, ".meta", h.HexString()+".info")
+}
+
+func addCached(c *torrent.Client, magnet string) (*torrent.Torrent, error) {
+	spec, err := torrent.TorrentSpecFromMagnetUri(magnet)
+	if err != nil {
+		return c.AddMagnet(magnet)
+	}
+	if _, ok := c.Torrent(spec.InfoHash); ok {
+		return c.AddMagnet(magnet) // already loaded: just merges trackers
+	}
+	fromCache := false
+	if b, err := os.ReadFile(metaPath(spec.InfoHash)); err == nil && len(b) > 0 {
+		var info metainfo.Info
+		if bencodeUnmarshalInfo(b, &info) == nil && metainfo.HashBytes(b) == spec.InfoHash {
+			spec.InfoBytes = b
+			fromCache = true
+		}
+	}
+	t, _, err := c.AddTorrentSpec(spec)
+	if err != nil {
+		return nil, err
+	}
+	if !fromCache {
+		go fetchPublicTorrent(t)
+		go func() {
+			select {
+			case <-t.GotInfo():
+			case <-t.Closed():
+				return
+			case <-time.After(10 * time.Minute):
+				return
+			}
+			b := t.Metainfo().InfoBytes
+			if len(b) == 0 {
+				return
+			}
+			p := metaPath(t.InfoHash())
+			os.MkdirAll(filepath.Dir(p), 0o755)
+			os.WriteFile(p, b, 0o644)
+		}()
+	}
+	return t, nil
+}
+
+func fetchPublicTorrent(t *torrent.Torrent) {
+	h := t.InfoHash()
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, "GET", "https://itorrents.net/torrent/"+strings.ToUpper(h.HexString())+".torrent", nil)
+	if err != nil {
+		return
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return
+	}
+	mi, err := metainfo.Load(io.LimitReader(resp.Body, 8<<20))
+	if err != nil || mi.HashInfoBytes() != h || t.Info() != nil {
+		return
+	}
+	t.SetInfoBytes(mi.InfoBytes) // verified against the info-hash above; ignored if peers were faster
+}
+
+func bencodeUnmarshalInfo(b []byte, info *metainfo.Info) error { return bencode.Unmarshal(b, info) }

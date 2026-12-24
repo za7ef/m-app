@@ -65,6 +65,8 @@ class MVlcView(context: Context, appContext: AppContext) : ExpoView(context, app
     if (u == null) return
     val media = Media(libVLC, Uri.parse(u))
     media.setHWDecoderEnabled(true, false)
+    // Local torrent-engine stream: a small cache makes seeks land fast; remote links keep the 3 s default.
+    if (u.startsWith("http://127.0.0.1:")) media.addOption(":network-caching=1000")
     player.media = media
     media.release()
     onStatus(mapOf("status" to "loading"))

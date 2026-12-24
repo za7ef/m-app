@@ -366,6 +366,8 @@ export async function clearTorrentCache() {
 
 export const torrentCacheSize = async () => (Engine.engineAvailable ? Engine.cacheSize().catch(() => 0) : 0);
 export const directAvailable = Engine.engineAvailable;
+// Live engine numbers for one torrent ({ peers, down, ... }), shown while the player buffers.
+export const localTorrentStats = (ih) => (Engine.engineAvailable && enginePort ? Engine.stats(ih).catch(() => null) : Promise.resolve(null));
 
 // ---------- public API ----------
 

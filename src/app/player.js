@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { endDirectPlayback, reviveLocalStream, isLocalStream, resolveTorrent, torrentReady, sortTorrents, magnetOf } from '../torrent';
+import { endDirectPlayback, reviveLocalStream, isLocalStream, resolveTorrent, torrentReady, sortTorrents, magnetOf, localTorrentStats } from '../torrent';
 import { VlcView, VlcPlayer, vlcAvailable } from '../../modules/m-vlc/src';
 import { View, StyleSheet, Pressable, PanResponder, ScrollView, ActivityIndicator, Modal, AppState, Alert } from 'react-native';
 import { useVideoPlayer, VideoView, VideoAirPlayButton } from 'expo-video';
@@ -341,7 +341,35 @@ export default function Player() {
     player.play();
   };
 
-  const seek = (d) => { tap(); player.seekBy(d); poke(); };
+  // Repeated skip taps are added up and sent as one seek, so the engine fetches only the final spot.
+  const skipAcc = useRef({ d: 0, tm: null });
+  const seek = (d) => {
+    tap(); poke();
+    const a = skipAcc.current;
+    a.d += d;
+    clearTimeout(a.tm);
+    a.tm = setTimeout(() => { const dd = a.d; a.d = 0; player.seekBy(dd); }, 280);
+  };
+  useEffect(() => () => clearTimeout(skipAcc.current.tm), []);
+  // While a torrent stream buffers, show real engine progress instead of a silent spinner.
+  const [bufInfo, setBufInfo] = useState(null);
+  useEffect(() => {
+    const ih = s.source?.infoHash;
+    if (!showSpinner || !ih || !isLocalStream(s.url)) { setBufInfo(null); return; }
+    let live = true;
+    let last = null;
+    const tick = async () => {
+      const st = await localTorrentStats(ih);
+      if (!live || !st) return;
+      const now = Date.now();
+      const rate = last && st.down != null ? Math.max(0, (st.down - last.down) / ((now - last.at) / 1000)) : 0;
+      last = { down: st.down || 0, at: now };
+      setBufInfo({ peers: st.peers || 0, rate });
+    };
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => { live = false; clearInterval(id); };
+  }, [showSpinner, s.url]);
   const toggle = () => { tap(); isPlaying ? player.pause() : player.play(); poke(); };
   const setSpeed = (r) => { player.playbackRate = r; setRate(r); };
 
@@ -381,6 +409,7 @@ export default function Player() {
       ) : null}
 
       {showSpinner ? <ActivityIndicator size="large" color="#fff" style={StyleSheet.absoluteFill} /> : null}
+      {showSpinner && bufInfo ? <View pointerEvents="none" style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}><Txt size={13} style={{ color: '#ddd', marginTop: 80, direction: 'ltr' }}>{(bufInfo.rate / 1048576).toFixed(1)} MB/s · {bufInfo.peers} peers</Txt></View> : null}
       {status === 'error' && errInfo ? (
         <View style={styles.centerAbs} pointerEvents="none">
           <Ionicons name="alert-circle-outline" size={40} color="#fff" />
