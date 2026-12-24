@@ -16,6 +16,7 @@ import { getMeta, getStreams, prefetchStreams, fetchCatalog, streamQuality, allo
 import { setSession } from '../../../session';
 import { magnetOf, resolveTorrent, torrentReady, sortTorrents, torrentErrorKey, endDirectPlayback, warmEngine } from '../../../torrent';
 import { t, isRTL, getLang } from '../../../i18n';
+import { filterSources, hideSource, hideGroup, releaseGroup } from '../../../hardsub';
 import Trailer, { MuteButton, trailerIdOf } from '../../../components/Trailer';
 import { localizeMeta, localizeEpisodes, translate } from '../../../localize';
 import { DlButton, SourcePicker, SeasonSheet, startDownload, pct } from '../../../components/Downloads';
@@ -165,9 +166,10 @@ export default function Title() {
     setSources((old) => (old && old.videoId === vid && (old.direct.length + old.torrents.length + old.external.length) > (s.direct.length + s.torrents.length + s.external.length)
       ? { ...old, loading: false } : { videoId: vid, video, ...s, loading: false }));
     tryAuto(s);
+    const fs = filterSources(s, settings, metaId);
     if (!done && auto && !last) {
-      if (s.direct.length) play(pickBest(s.direct), video);
-      else if (s.torrents.length && torrentReady(settings)) { done = true; playTorrent(sortTorrents(s.torrents)[0], video); }
+      if (fs.direct.length) play(pickBest(fs.direct), video);
+      else if (fs.torrents.length && torrentReady(settings)) { done = true; playTorrent(sortTorrents(fs.torrents)[0], video); }
     }
   };
 
@@ -296,7 +298,7 @@ export default function Title() {
             <View style={[styles.prTrack, { backgroundColor: th.line }]}><View style={{ height: 3, width: `${(pr.pos / (pr.dur || 1)) * 100}%`, backgroundColor: th.accent }} /></View>
           ) : null}
 
-          {sources ? <Sources s={sources} resolving={resolving} info={resolveInfo} onCancel={cancelResolve} ready={torrentReady(settings)} onPlay={(st) => play(st, sources.video)} onTorrent={(tt) => playTorrent(tt, sources.video)} /> : null}
+          {sources ? <Sources s={filterSources(sources, settings, metaId)} onHide={(st, group) => { if (group) hideGroup(st, metaId); else hideSource(st); setSources((o) => (o ? { ...o } : o)); }} resolving={resolving} info={resolveInfo} onCancel={cancelResolve} ready={torrentReady(settings)} onPlay={(st) => play(st, sources.video)} onTorrent={(tt) => playTorrent(tt, sources.video)} /> : null}
 
           {loc?.description || meta.description ? <Txt size={15} style={{ marginTop: 16, lineHeight: 22 }}>{loc?.description || meta.description}</Txt> : null}
           {meta.cast?.length ? <Txt sub size={13} style={{ marginTop: 10 }} numberOfLines={2}>{t('cast')}: {meta.cast.slice(0, 5).join('، ')}</Txt> : null}
@@ -393,15 +395,25 @@ export default function Title() {
   );
 }
 
-function Sources({ s, onPlay, onTorrent, resolving, ready, info, onCancel }) {
+function Sources({ s, onPlay, onTorrent, resolving, ready, info, onCancel, onHide }) {
   const th = useTheme();
+  // Long press: hide this source, or every release of its group for this title (burned-in subs aren't always tagged).
+  const askHide = (st) => {
+    const g = releaseGroup(st);
+    const opts = [{ text: t('hideThisSource'), onPress: () => onHide(st, false) }];
+    if (g) opts.push({ text: t('hideGroup', { g }), onPress: () => onHide(st, true) });
+    opts.push({ text: t('cancel'), style: 'cancel' });
+    Alert.alert(t('hideSourceTitle'), t('hideSourceHint'), opts);
+  };
   const any = s.direct.length || s.external.length || s.torrents.length;
   if (s.loading && !any) return <Row gap={8} style={{ marginTop: 14 }}><ActivityIndicator color={th.accent} /><Txt sub>{t('loading')}</Txt></Row>;
   return (
     <Animated.View entering={FadeInUp.duration(300)} style={{ marginTop: 14 }}>
       <Row gap={8} style={{ marginBottom: 8 }}><Txt bold size={16}>{t('sources')}</Txt>{s.loading ? <ActivityIndicator size="small" color={th.accent} /> : null}</Row>
+      {s.allHidden ? <Txt dim size={12} style={{ marginBottom: 8 }}>{t('allHiddenNote')}</Txt>
+        : s.hiddenCount ? <Txt dim size={12} style={{ marginBottom: 8 }}>{t('someHiddenNote', { n: s.hiddenCount })}</Txt> : null}
       {s.direct.map((st, i) => (
-        <Press key={'d' + i} scale={0.98} onPress={() => onPlay(st)}>
+        <Press key={'d' + i} scale={0.98} onPress={() => onPlay(st)} onLongPress={() => askHide(st)}>
           <Glass radius={14} interactive style={{ padding: 12, marginBottom: 8 }}>
             <Row gap={10}>
               <Ionicons name="play-circle" size={26} color={th.accent} />
@@ -432,7 +444,7 @@ function Sources({ s, onPlay, onTorrent, resolving, ready, info, onCancel }) {
           <Txt sub size={13} style={{ marginTop: 6, marginBottom: 6 }}>{t('torrentSources')}{ready ? '' : ' · ' + t('torrentNotSet')}</Txt>
           {sortTorrents(s.torrents).slice(0, 25).map((tt) => (
             <Press key={tt.infoHash + (tt.fileIdx ?? '')} scale={0.98} disabled={!!resolving && resolving !== tt.infoHash}
-              onPress={() => (resolving === tt.infoHash ? onCancel() : onTorrent(tt))}>
+              onPress={() => (resolving === tt.infoHash ? onCancel() : onTorrent(tt))} onLongPress={() => askHide(tt)}>
               <Glass radius={14} interactive style={{ padding: 12, marginBottom: 8, opacity: resolving && resolving !== tt.infoHash ? 0.5 : 1 }}>
                 <Row gap={10}>
                   {resolving === tt.infoHash ? <ActivityIndicator color={th.accent} /> : <Ionicons name="magnet-outline" size={24} color={th.accent} />}

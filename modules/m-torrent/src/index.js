@@ -11,6 +11,10 @@ export const stats = async (ih) => JSON.parse((await N.stats(ih)) || '{}');
 export const drop = (ih) => N.drop(ih);
 export const dropAll = () => N.dropAll();
 export const stop = () => N.stop();
+// Older builds of the native part lack these; they resolve to safe defaults.
+export const pause = () => (N?.pause ? N.pause().catch(() => false) : Promise.resolve(false));
+export const crashLog = () => (N?.crashLog ? N.crashLog().catch(() => '') : Promise.resolve(''));
+export const clearCrashLog = () => (N?.clearCrashLog ? N.clearCrashLog().catch(() => {}) : Promise.resolve());
 export const cacheSize = () => N.cacheSize();
 export const trimCache = (maxMB) => N.trimCache(maxMB);
 export const cacheDir = () => N.cacheDir();

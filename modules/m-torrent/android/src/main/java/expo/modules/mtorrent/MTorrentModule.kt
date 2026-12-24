@@ -24,6 +24,15 @@ class MTorrentModule : Module() {
     AsyncFunction("drop") { ih: String -> Mtorrent.drop(ih) }
     AsyncFunction("dropAll") { Mtorrent.dropAll() }
     AsyncFunction("stop") { Mtorrent.stop() }
+    AsyncFunction("pause") { Mtorrent.pause() }
+    AsyncFunction("crashLog") {
+      val ctx = appContext.reactContext ?: throw Exception("no context")
+      Mtorrent.crashLog(File(ctx.cacheDir, "torrents").absolutePath)
+    }
+    AsyncFunction("clearCrashLog") {
+      val ctx = appContext.reactContext ?: throw Exception("no context")
+      Mtorrent.clearCrashLog(File(ctx.cacheDir, "torrents").absolutePath)
+    }
     AsyncFunction("cacheSize") { Mtorrent.cacheSize().toDouble() }
     AsyncFunction("trimCache") { maxMB: Int -> Mtorrent.trimCache(maxMB.toLong()) }
     Function("downloadsDir") {

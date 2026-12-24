@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { endDirectPlayback, reviveLocalStream, isLocalStream, resolveTorrent, torrentReady, sortTorrents, magnetOf, localTorrentStats } from '../torrent';
+import { endDirectPlayback, reviveLocalStream, isLocalStream, resolveTorrent, torrentReady, sortTorrents, magnetOf, localTorrentStats, setBackgroundPlayback } from '../torrent';
 import { VlcView, VlcPlayer, vlcAvailable } from '../../modules/m-vlc/src';
 import { View, StyleSheet, Pressable, PanResponder, ScrollView, ActivityIndicator, Modal, AppState, Alert } from 'react-native';
 import { useVideoPlayer, VideoView, VideoAirPlayButton } from 'expo-video';
@@ -17,6 +17,7 @@ import { getSession, setSession } from '../session';
 import { getSubtitles, getStreams, prefetchStreams, streamQuality } from '../addons';
 import { loadSubs } from '../subs';
 import { createThumbs } from '../thumbs';
+import { filterSources } from '../hardsub';
 import { Image } from 'expo-image';
 import { movieHash, rankSubs, getDelay, saveDelay, subKeyOf } from '../subtools';
 import { createTranslator, GEMINI_MODEL } from '../subtrans';
@@ -264,29 +265,39 @@ export default function Player() {
   useEffect(() => {
     const sub = AppState.addEventListener('change', async (st) => {
       const L = live.current;
-      if (st === 'background') {
-        commitRef.current();
-        if (L.useVlc && L.isPlaying && (Platform.OS === 'ios' || !settings.bgAudio)) { bgPaused.current = true; L.player.pause(); }
-        return;
-      }
-      if (st !== 'active') return;
-      if (L.useVlc && Platform.OS === 'android') vlcRef.current?.reattach?.().catch?.(() => {});
-      if (isLocalStream(L.s.url)) {
-        try {
-          const url = await reviveLocalStream(L.s.url, L.s.magnet);
-          if (mounted.current && url !== L.s.url) {
-            const ns = { ...L.s, url, startAt: L.cur };
-            setSession(ns); setSess(ns);
-            L.player.replace({ uri: url, headers: ns.headers });
-            if (!L.useVlc) L.player.currentTime = L.cur;
-            L.player.play(); bgPaused.current = false;
-            return;
-          }
-        } catch (e) { console.warn('[player] revive failed', e?.message); }
-      }
-      if (bgPaused.current) { bgPaused.current = false; L.player.play(); }
+      try {
+        if (st === 'background') {
+          commitRef.current();
+          thumbsRef.current?.pause(); // no frame extraction while suspended
+          // VLC must always pause on iOS (OpenGL in the background gets the app killed); otherwise pause unless
+          // background audio is on. While audio keeps playing from a torrent, the engine must stay up.
+          const keep = !L.useVlc ? !!settings.bgAudio : (Platform.OS === 'android' && !!settings.bgAudio);
+          if (L.isPlaying && !keep) { bgPaused.current = true; L.player.pause(); }
+          setBackgroundPlayback(keep && L.isPlaying && isLocalStream(L.s.url));
+          return;
+        }
+        if (st !== 'active') return;
+        setBackgroundPlayback(false);
+        if (L.useVlc && Platform.OS === 'android') vlcRef.current?.reattach?.()?.catch?.(() => {});
+        if (isLocalStream(L.s.url)) {
+          try {
+            const url = await reviveLocalStream(L.s.url, L.s.magnet);
+            if (!mounted.current) return;
+            if (url !== L.s.url) {
+              const at = live.current.cur || L.cur;
+              const ns = { ...L.s, url, startAt: at };
+              setSession(ns); setSess(ns);
+              L.player.replace({ uri: url, headers: ns.headers });
+              if (!L.useVlc) L.player.currentTime = at;
+              L.player.play(); bgPaused.current = false;
+              return;
+            }
+          } catch (e) { console.warn('[player] revive failed', e?.message); }
+        }
+        if (bgPaused.current && mounted.current) { bgPaused.current = false; L.player.play(); }
+      } catch (e) { console.warn('[player] background/return handling failed', e?.message); }
     });
-    return () => sub.remove();
+    return () => { sub.remove(); setBackgroundPlayback(false); };
   }, []);
 
   // Pre-scrape the next episode's sources at 80% (as Seren does), so "next episode" starts without waiting.
@@ -331,6 +342,7 @@ export default function Player() {
     try { res = await getStreams(s.type, nx.id, addons); }
     catch { if (mounted.current) Alert.alert(t('playError')); return; } // offline etc.: say so instead of silently doing nothing
     if (!mounted.current) return;
+    res = filterSources(res, settings, s.metaId);
     let best = [...res.direct].sort((a, b) => streamQuality(b) - streamQuality(a))[0];
     if (!best && res.torrents.length && torrentReady(settings)) {
       // Torrent-only shows: prefer the same torrent (season pack) as the current episode, else the best-ranked one.

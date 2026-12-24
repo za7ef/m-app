@@ -15,6 +15,7 @@ export function createThumbs(url, { headers, local, offline } = {}) {
   const cache = new Map(); // bucket -> VideoThumbnail
   let seq = 0;
   let timer = null;
+  let paused = false;
   const src = local ? url + (url.includes('?') ? '&' : '?') + 'thumb=1' : url;
   const ensure = () => {
     if (player || broken) return player;
@@ -38,6 +39,7 @@ export function createThumbs(url, { headers, local, offline } = {}) {
   return {
     // Calls onFrame(thumbnail | null) for the position, debounced; only the latest request reports back.
     request(sec, onFrame) {
+      paused = false;
       const b = Math.max(0, Math.round(sec / BUCKET));
       const hit = cache.get(b);
       clearTimeout(timer);
@@ -54,6 +56,7 @@ export function createThumbs(url, { headers, local, offline } = {}) {
       }, 150);
     },
     cancel() { seq++; clearTimeout(timer); },
+    pause() { paused = true; seq++; clearTimeout(timer); },
     // Sparse frames every 3 minutes in the background: only for downloaded files, or direct links on Wi-Fi.
     // Never for torrent streams (it would compete with playback for peers).
     async pregenerate(dur) {
@@ -61,7 +64,7 @@ export function createThumbs(url, { headers, local, offline } = {}) {
       if (!offline) {
         try { const n = await Network.getNetworkStateAsync(); if (n.type !== Network.NetworkStateType.WIFI) return; } catch { return; }
       }
-      for (let t = 0; t < dur && !broken; t += 180) {
+      for (let t = 0; t < dur && !broken && !paused; t += 180) {
         const b = Math.round(t / BUCKET);
         if (!cache.has(b)) await gen(b);
         await new Promise((r) => setTimeout(r, 400));

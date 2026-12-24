@@ -11,6 +11,9 @@ import { StoreProvider, useStore } from '../store';
 import { isRTL, onLang } from '../i18n';
 import Intro from '../components/Intro';
 import { warmEngine } from '../torrent';
+import { startDiag } from '../diaglog';
+
+startDiag();
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, ScrollView, Alert, Pressable, Modal, TextInput, ActivityIndicator, Linking } from 'react-native';
+import { View, ScrollView, Alert, Pressable, Modal, TextInput, ActivityIndicator, Linking, Share } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -12,6 +12,8 @@ import { t, LANGS, CONTENT_LANGS } from '../../i18n';
 import { APP_NAME, APP_VERSION } from '../../config';
 import { vlcAvailable } from '../../../modules/m-vlc/src';
 import { DEBRID_PROVIDERS, testTorrentSetup, torrentErrorKey, directAvailable, clearTorrentCache, torrentCacheSize } from '../../torrent';
+import { hiddenCount, clearHidden } from '../../hardsub';
+import { readDiag, clearDiag } from '../../diaglog';
 import { signOut as cloudSignOut, deleteAccount, authErrorKey } from '../../firebase';
 
 const COLORS = ['#FFFFFF', '#FFE34D', '#7CF5FF', '#9BFF9B'];
@@ -154,6 +156,10 @@ export default function Settings() {
           <Item icon="sparkles-outline" label={t('previews')} hint={t('previewsHint')} right={tg('previews')} />
           <Item icon="play-forward-outline" label={t('skipIntroSetting')} hint={t('skipIntroHint')} right={tg('skipIntro')} />
           <Item icon="refresh-outline" label={t('resumeSetting')} right={tg('resume')} />
+          <Item icon="text-outline" label={t('hideHardsub')} hint={t('hideHardsubHint')} right={tg('hideHardsub')} />
+          <Item icon="videocam-off-outline" label={t('hideCam')} right={tg('hideCam')} />
+          {hiddenCount() ? <Item icon="eye-outline" label={t('showHidden')} value={String(hiddenCount())}
+            onPress={() => Alert.alert(t('showHidden'), t('showHiddenQ'), [{ text: t('cancel'), style: 'cancel' }, { text: t('confirm'), onPress: () => { clearHidden(); setSetting('hideHardsub', s.hideHardsub); } }])} /> : null}
           <Item icon="speedometer-outline" label={t('defaultSpeed')} value={s.speed + 'x'} onPress={() => exp('speed')}>
             {open === 'speed' ? <Chips value={s.speed} onChange={(v) => setSetting('speed', v)} options={[0.75, 1, 1.25, 1.5, 2].map((x) => [x, x + 'x'])} /> : null}
           </Item>
@@ -232,6 +238,15 @@ export default function Settings() {
 
         <Section title={t('general')}>
           <Item icon="phone-portrait-outline" label={t('haptics')} right={tg('haptics')} />
+          <Item icon="document-text-outline" label={t('crashLog')} onPress={async () => {
+            const txt = await readDiag();
+            if (!txt) { Alert.alert(t('crashLog'), t('crashLogNone')); return; }
+            Alert.alert(t('crashLog'), txt.slice(-1800), [
+              { text: t('crashLogClear'), style: 'destructive', onPress: () => clearDiag() },
+              { text: t('crashLogShare'), onPress: () => Share.share({ message: txt }).catch(() => {}) },
+              { text: t('ok'), style: 'cancel' },
+            ]);
+          }} />
           <Item icon="bug-outline" label={t('devTools')} hint={t('devToolsHint')} right={tg('devTools')} />
           {s.devTools ? <Item icon="pulse-outline" label={t('openDiag')} onPress={() => router.push('/diag')} /> : null}
           <Item icon="bookmark-outline" label={t('clearList')} value={String(list.length)} onPress={() => Alert.alert(t('clearList'), t('sure'), [

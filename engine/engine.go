@@ -49,6 +49,7 @@ var (
 // Start launches the engine. uploadKBps <= 0 disables uploading beyond the protocol minimum.
 // Returns the local HTTP port.
 func Start(dir string, uploadKBps int) (int, error) {
+	defer guard("Start")
 	mu.Lock()
 	defer mu.Unlock()
 	if client != nil {
@@ -58,6 +59,7 @@ func Start(dir string, uploadKBps int) (int, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return 0, err
 	}
+	setupCrashLog(dir)
 	cfg := torrent.NewDefaultClientConfig()
 	cfg.DefaultStorage = storage.NewFileByInfoHash(dir)
 	cfg.Seed = false
@@ -100,6 +102,7 @@ func Start(dir string, uploadKBps int) (int, error) {
 	stopSave := make(chan struct{})
 	saveStop = stopSave
 	go func() {
+		defer guard("goroutine")
 		tk := time.NewTicker(45 * time.Second)
 		defer tk.Stop()
 		for {
@@ -152,6 +155,7 @@ type addResult struct {
 // Add adds a magnet link (or bare info-hash) and waits up to timeoutSec for metadata.
 // Returns JSON: {infoHash, name, files:[{index,path,length}]}.
 func Add(magnetOrHash string, timeoutSec int) (string, error) {
+	defer guard("Add")
 	mu.Lock()
 	c := client
 	mu.Unlock()
@@ -194,6 +198,11 @@ func Token() string {
 }
 
 func serveStream(w http.ResponseWriter, r *http.Request) {
+	defer func() {
+		if v := recover(); v != nil && v != http.ErrAbortHandler {
+			logCrash("serveStream", v)
+		}
+	}()
 	// /stream/<token>/<infohash>/<fileIndex>[/<name.ext>]
 	all := strings.Split(strings.TrimPrefix(r.URL.Path, "/stream/"), "/")
 	mu.Lock()
@@ -333,6 +342,7 @@ func mimeOf(p string) string {
 
 // Stats returns JSON {peers, seeds, down, up, completed, length} for a torrent.
 func Stats(infoHash string) string {
+	defer guard("Stats")
 	mu.Lock()
 	c := client
 	mu.Unlock()
@@ -361,6 +371,7 @@ func Stats(infoHash string) string {
 
 // Drop removes a torrent from the engine (stops downloading and sharing it).
 func Drop(infoHash string) {
+	defer guard("Drop")
 	mu.Lock()
 	defer mu.Unlock()
 	var h metainfo.Hash
@@ -378,6 +389,7 @@ func Drop(infoHash string) {
 
 // DropAll removes every torrent (called when playback ends).
 func DropAll() {
+	defer guard("DropAll")
 	mu.Lock()
 	defer mu.Unlock()
 	if client == nil {
@@ -395,6 +407,7 @@ func DropAll() {
 
 // Stop shuts the engine down.
 func Stop() {
+	defer guard("Stop")
 	mu.Lock()
 	defer mu.Unlock()
 	if srv != nil {
@@ -420,6 +433,7 @@ func Stop() {
 
 // CacheSize returns the bytes used by the cache directory.
 func CacheSize() int64 {
+	defer guard("CacheSize")
 	var n int64
 	filepath.Walk(dataDir, func(_ string, fi os.FileInfo, err error) error {
 		if err == nil && !fi.IsDir() {
@@ -433,6 +447,7 @@ func CacheSize() int64 {
 // TrimCache deletes the oldest torrent folders until the cache is under maxMB.
 // Torrents currently loaded in the engine are kept. maxMB <= 0 clears everything not in use.
 func TrimCache(maxMB int) string {
+	defer guard("TrimCache")
 	mu.Lock()
 	active := map[string]bool{}
 	if client != nil {
@@ -485,6 +500,7 @@ func TrimCache(maxMB int) string {
 
 // AddTorrentFile adds a .torrent file from disk (used for tests and local files). Returns the same JSON as Add.
 func AddTorrentFile(path string) (string, error) {
+	defer guard("AddTorrentFile")
 	mu.Lock()
 	c := client
 	mu.Unlock()
@@ -502,6 +518,7 @@ func AddTorrentFile(path string) (string, error) {
 // AddTorrentURL downloads a .torrent file over HTTP(S) and adds it (diagnostics: works even before peers are found,
 // since the metadata comes from the file and data can come from web seeds). Returns the same JSON as Add.
 func AddTorrentURL(url string) (string, error) {
+	defer guard("AddTorrentURL")
 	mu.Lock()
 	c := client
 	mu.Unlock()
@@ -594,6 +611,7 @@ func withTrackers(m string) string {
 // AddAsync adds a magnet without waiting. Returns the info-hash; poll Info() for the file list.
 // Re-adding an existing torrent is instant (it is kept after failures so a retry is fast).
 func AddAsync(magnetOrHash string) (string, error) {
+	defer guard("AddAsync")
 	mu.Lock()
 	c := client
 	mu.Unlock()
@@ -617,6 +635,7 @@ func AddAsync(magnetOrHash string) (string, error) {
 
 // Info returns the file list JSON once metadata is known, or "" while still fetching.
 func Info(infoHash string) string {
+	defer guard("Info")
 	mu.Lock()
 	c := client
 	mu.Unlock()
@@ -638,6 +657,7 @@ func Info(infoHash string) string {
 
 // DhtNodes reports the number of good DHT nodes (warm-up progress).
 func DhtNodes() int {
+	defer guard("DhtNodes")
 	mu.Lock()
 	c := client
 	mu.Unlock()
@@ -677,6 +697,7 @@ type dlItem struct {
 // poll DownloadStatus for progress. A torrent already loaded for streaming is re-added with the download storage
 // (reusing its metadata, so nothing has to be fetched again).
 func DownloadStart(magnetOrHash string, fileIdx int, destDir string) (string, error) {
+	defer guard("DownloadStart")
 	mu.Lock()
 	c := client
 	mu.Unlock()
@@ -733,6 +754,7 @@ func DownloadStart(magnetOrHash string, fileIdx int, destDir string) (string, er
 	lastUse[ih] = time.Now()
 	mu.Unlock()
 	go func() {
+		defer guard("goroutine")
 		select {
 		case <-t.GotInfo():
 		case <-t.Closed():
@@ -757,6 +779,7 @@ func DownloadStart(magnetOrHash string, fileIdx int, destDir string) (string, er
 }
 
 func wantFile(t *torrent.Torrent, idx int) {
+	defer guard("wantFile")
 	select {
 	case <-t.GotInfo():
 	case <-t.Closed():
@@ -770,6 +793,7 @@ func wantFile(t *torrent.Torrent, idx int) {
 // DownloadStatus returns JSON {active, hasInfo, completed, length, done, path, name, peers, err} for one file.
 // path is where the finished file is (it is written as "<path>.part" until complete).
 func DownloadStatus(infoHash string, fileIdx int) string {
+	defer guard("DownloadStatus")
 	mu.Lock()
 	d, ok := downloads[infoHash]
 	if ok && !d.want[fileIdx] {
@@ -807,6 +831,7 @@ func DownloadStatus(infoHash string, fileIdx int) string {
 // DownloadStop pauses one file's download (data on disk stays for DownloadStart). When no file of the torrent is
 // wanted any more, the torrent is removed from the engine.
 func DownloadStop(infoHash string, fileIdx int) {
+	defer guard("DownloadStop")
 	mu.Lock()
 	d, ok := downloads[infoHash]
 	if !ok {
@@ -863,6 +888,7 @@ func addCached(c *torrent.Client, magnet string) (*torrent.Torrent, error) {
 	if !fromCache {
 		go fetchPublicTorrent(t)
 		go func() {
+			defer guard("goroutine")
 			select {
 			case <-t.GotInfo():
 			case <-t.Closed():
@@ -883,6 +909,7 @@ func addCached(c *torrent.Client, magnet string) (*torrent.Torrent, error) {
 }
 
 func fetchPublicTorrent(t *torrent.Torrent) {
+	defer guard("fetchPublicTorrent")
 	h := t.InfoHash()
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 	defer cancel()

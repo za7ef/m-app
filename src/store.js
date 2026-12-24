@@ -27,7 +27,7 @@ function newest(m, max) {
 export const DEFAULT_SETTINGS = {
   lang: 'ar', theme: 'orbit',
   audioLang: 'ar', subLang: 'ar', subFallback: 'en', autoSubs: true,
-  autoNext: true, previews: true, speed: 1, skip: 10, skipIntro: true, resume: true,
+  autoNext: true, previews: true, speed: 1, skip: 10, skipIntro: true, resume: true, hideHardsub: true, hideCam: true,
   haptics: true, keepAwake: true, bgAudio: false,
   subSize: 'medium', subColor: '#FFFFFF', subBg: 'dim', subFont: 'system', subShadow: true,
   dataUsage: 'auto', wifiOnly: false, playerEngine: 'auto', devTools: false,

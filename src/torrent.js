@@ -10,7 +10,7 @@ export const DEBRID_PROVIDERS = [['realdebrid', 'Real-Debrid'], ['torbox', 'TorB
 export const TORRENT_MODES = ['off', 'direct', 'debrid', 'server'];
 export const TORRENT_SETTINGS = ['torrentMode', 'debridProvider', 'debridToken', 'streamServer', 'directUploadKBps']; // device-only keys
 
-import { Platform } from 'react-native';
+import { Platform, AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Network from 'expo-network';
 import { vlcAvailable } from '../modules/m-vlc/src';
@@ -238,17 +238,47 @@ async function refreshTrackers() {
 }
 
 let lastUploadKBps = 100;
+let startInflight = null; // one start at a time: warm-up, revive and play can all ask at once
 async function startEngine(settings) {
   refreshTrackers().catch(() => {});
   if (!Engine.engineAvailable) throw new TorrentError('notConfigured');
   lastUploadKBps = Number(settings.directUploadKBps) || 100;
   if (enginePort) return enginePort;
-  try {
-    enginePort = await Engine.start(Engine.cacheDir(), Number(settings.directUploadKBps) || 100);
-    Engine.trimCache(CACHE_MB).catch(() => {});
-  } catch (e) { throw new TorrentError('network', e?.message); }
-  return enginePort;
+  if (startInflight) return startInflight;
+  startInflight = (async () => {
+    try {
+      const port = await Engine.start(Engine.cacheDir(), lastUploadKBps);
+      if (!port) throw new Error('engine returned no port');
+      enginePort = port;
+      Engine.trimCache(CACHE_MB).catch(() => {});
+      return port;
+    } catch (e) { throw new TorrentError('network', e?.message); }
+    finally { startInflight = null; }
+  })();
+  return startInflight;
 }
+
+// Background: iOS suspends the app ~30 s after it leaves the screen, and the engine's sockets are dead when it
+// comes back. Instead of reviving a half-dead engine, stop it cleanly shortly after going to the background
+// (unless something is playing in the background or a download is running), and start it again on return.
+let bgPlayback = false; // set by the player while audio keeps playing in the background
+export function setBackgroundPlayback(on) { bgPlayback = !!on; }
+let bgTimer = null, pausedForBg = false, lastSettings = null;
+AppState.addEventListener('change', (st) => {
+  if (!Engine.engineAvailable) return;
+  if (st === 'background') {
+    clearTimeout(bgTimer);
+    bgTimer = setTimeout(async () => {
+      bgTimer = null;
+      if (bgPlayback || !enginePort || startInflight) return;
+      clearTimeout(dropTimer); dropTimer = null;
+      try { if (await Engine.pause()) { enginePort = null; pausedForBg = true; } } catch {}
+    }, 4000); // iOS suspends within seconds; very short trips to another app keep the engine as it is
+  } else if (st === 'active') {
+    clearTimeout(bgTimer); bgTimer = null;
+    if (pausedForBg) { pausedForBg = false; startEngine(lastSettings || { directUploadKBps: lastUploadKBps }).catch(() => {}); }
+  }
+});
 
 const META_TIMEOUT_MS = 75000;
 let dropTimer = null;
@@ -342,12 +372,15 @@ export async function reviveLocalStream(url, magnet) {
     try { await fetch(`http://127.0.0.1:${enginePort}/stream/x/0/0`, { signal: ctl.signal }); return true; } // any HTTP answer = alive
     catch { return false; } finally { clearTimeout(tm); }
   };
-  if (await alive()) return url;
-  console.warn('[torrent] local server gone after background, restarting');
-  try { await Engine.stop(); } catch {}
-  enginePort = null;
-  const port = await startEngine({ directUploadKBps: lastUploadKBps });
-  if (magnet) { try { await Engine.addAsync(magnet); } catch {} }
+  const urlPort = Number((/^http:\/\/127\.0\.0\.1:(\d+)\//.exec(url) || [])[1]) || 0;
+  // Same engine still answering on the URL's port: nothing to do. (After a background pause the engine comes back
+  // on a new port and without the torrent, so the URL must be rebuilt and the torrent re-added.)
+  if (enginePort && urlPort === enginePort && await alive()) return url;
+  console.warn('[torrent] local server gone or moved after background, restarting');
+  if (enginePort && urlPort === enginePort && !startInflight) { try { await Engine.stop(); } catch {} enginePort = null; }
+  const port = await startEngine(lastSettings || { directUploadKBps: lastUploadKBps });
+  const add = magnet || (/\/stream\/[^/]+\/([0-9a-f]{40})\//i.exec(url) || [])[1];
+  if (add) { try { await Engine.addAsync(add); } catch {} }
   const rest = (/^http:\/\/127\.0\.0\.1:\d+\/stream\/[^/]+\/(.*)$/.exec(url) || [])[1];
   return rest ? `${Engine.streamBase(port)}/${rest}` : url;
 }
@@ -355,6 +388,7 @@ export async function reviveLocalStream(url, magnet) {
 // Start the engine early (DHT bootstrap) so the first play doesn't pay the cold-start cost.
 export function warmEngine(settings) {
   refreshNet();
+  if (settings) lastSettings = settings;
   if (settings?.torrentMode !== 'direct' || !Engine.engineAvailable || enginePort) return;
   startEngine(settings).catch(() => {});
 }
