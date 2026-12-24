@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   ios:
-    runs-on: macos-15-intel # macOS arm64 runners were not being assigned (capacity); macos-latest is the fallback
+    runs-on: macos-latest # needs Xcode 26.6+ (macos-15-intel only has 26.3, which fails on expo-modules-jsi)
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -28,12 +28,6 @@ jobs:
             echo "::error::الإصدار v${VER} منشور من قبل. شغّل سير العمل «إصدار جديد» لرفع رقم الإصدار تلقائيًا."
             exit 1
           fi
-
-      - name: اختيار أحدث Xcode
-        run: |
-          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
-          if [ -n "$X" ]; then sudo xcode-select -s "$X"; fi
-          xcodebuild -version
 
       - uses: actions/setup-node@v4
         with:
