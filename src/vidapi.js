@@ -13,8 +13,7 @@ export function buildVidApiEmbedUrl({ type, id, season, episode, lang = 'ar', st
   }
   // Built by hand: React Native's URLSearchParams polyfill does not implement set() on every version.
   const params = [['autoplay', '1']];
-  // No ds_lang: their own subtitle auto-search stays unset; the app's own subtitles are the plan (no documented "off" value).
-  void lang;
+  if (lang && lang !== 'off' && /^[a-z]{2,3}$/i.test(String(lang))) params.push(['ds_lang', String(lang)]);
   if (Number.isFinite(Number(startAt)) && Number(startAt) > 0) params.push(['resumeAt', String(Math.floor(Number(startAt)))]);
   params.push(['primaryColor', '#e52b24']);
   const query = params.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&');
