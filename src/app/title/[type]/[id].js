@@ -21,6 +21,7 @@ import Trailer, { MuteButton, trailerIdOf } from '../../../components/Trailer';
 import { localizeMeta, localizeEpisodes, translate } from '../../../localize';
 import { DlButton, SourcePicker, SeasonSheet, startDownload, pct } from '../../../components/Downloads';
 import { useDownloads, offlineSession } from '../../../downloads';
+import { buildVidApiEmbedUrl } from '../../../vidapi';
 
 const FILL = { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 };
 
@@ -127,6 +128,36 @@ export default function Title() {
   const openSources = async (video, auto) => {
     const vid = video ? video.id : metaId;
     if (dls[vid]?.status === 'done' && await playOffline(video)) return; // downloaded: play from the device
+
+    // Torrent playback OFF means VidAPI is the selected playback provider. Open it immediately:
+    // do not fetch add-on streams or show the source/server picker in this mode.
+    if (settings.torrentMode === 'off') {
+      const mediaId = meta?.imdb_id || meta?.imdbId || meta?.id || metaId;
+      const watchedItem = watched[vid] || (pr && pr.videoId === vid ? pr : null);
+      const resumeAt = settings.resume && watchedItem && watchedItem.pos < (watchedItem.dur || 1) * 0.95 ? watchedItem.pos : 0;
+      const embedUrl = buildVidApiEmbedUrl({
+        type, id: mediaId, season: video?.season, episode: video?.episode || video?.number,
+        lang: settings.subLang, startAt: resumeAt,
+      });
+      if (!embedUrl) {
+        Alert.alert(t('playError'), 'تعذّر تحديد معرّف IMDb أو TMDB صالح لهذا المحتوى.');
+        return;
+      }
+      setTrailerStopped(true);
+      setSources(null);
+      setSession({
+        embedUrl, url: null, title: loc?.name || meta?.name || '',
+        subtitle: video ? `${t('season', { n: video.season })} · ${t('episode', { n: video.episode || video.number })}` : '',
+        metaId, type, videoId: video ? video.id : metaId, season: video?.season,
+        episode: video?.episode || video?.number, poster: meta?.poster,
+        background: meta?.background, thumb: video?.thumbnail, startAt: resumeAt,
+        source: { provider: 'vidapi' }, episodes: isSeries ? episodes : null,
+        next: null,
+      });
+      router.push('/player');
+      return;
+    }
+
     const req = ++reqRef.current;
     streamAbort.current?.abort();
     const ctl = new AbortController(); streamAbort.current = ctl;

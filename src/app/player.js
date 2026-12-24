@@ -19,6 +19,8 @@ import { loadSubs } from '../subs';
 import { createThumbs } from '../thumbs';
 import { filterSources } from '../hardsub';
 import { Image } from 'expo-image';
+import { WebView } from 'react-native-webview';
+import { isVidApiNav } from '../vidapi';
 import { movieHash, rankSubs, getDelay, saveDelay, subKeyOf } from '../subtools';
 import { createTranslator, GEMINI_MODEL } from '../subtrans';
 import { getLang } from '../i18n';
@@ -47,6 +49,8 @@ export default function Player() {
   const { settings, saveProgress, addons, theme: th, tap } = store;
   const [sess, setSess] = useState(getSession());
   const s = sess || {};
+  const [embedFailed, setEmbedFailed] = useState(false);
+  useEffect(() => { setEmbedFailed(false); }, [s.embedUrl]);
   const mounted = useRef(true);
   useEffect(() => () => { mounted.current = false; }, []);
 
@@ -418,6 +422,43 @@ export default function Player() {
 
   const showSkipIntro = settings.skipIntro && cur > 5 && cur < 180 && dur > 600 && s.episode;
 
+  if (s.embedUrl) {
+    return (
+      <View style={styles.black}>
+        {settings.keepAwake ? <KeepAwake /> : null}
+        {!embedFailed ? (
+          <WebView
+            key={s.embedUrl}
+            source={{ uri: s.embedUrl }}
+            style={StyleSheet.absoluteFill}
+            javaScriptEnabled
+            domStorageEnabled
+            allowsFullscreenVideo
+            mediaPlaybackRequiresUserAction={false}
+            setSupportMultipleWindows={false}
+            originWhitelist={['https://*']}
+            onShouldStartLoadWithRequest={(r) => r.isTopFrame === false || isVidApiNav(r.url)}
+            onError={() => setEmbedFailed(true)}
+            onHttpError={(event) => { if (event.nativeEvent.statusCode >= 400) setEmbedFailed(true); }}
+          />
+        ) : (
+          <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 28 }}>
+            <Ionicons name="alert-circle-outline" size={42} color="#fff" />
+            <Txt center style={{ color: '#fff', marginTop: 12 }}>تعذّر تشغيل المحتوى من VidAPI. قد يكون التضمين محظوراً أو المصدر غير متاح.</Txt>
+            <Press onPress={() => setEmbedFailed(false)} style={{ marginTop: 22, paddingHorizontal: 24, paddingVertical: 12, borderRadius: 22, backgroundColor: '#d92d25' }}>
+              <Txt bold style={{ color: '#fff' }}>إعادة المحاولة</Txt>
+            </Press>
+            <Press onPress={() => router.back()} style={{ marginTop: 14, padding: 10 }}>
+              <Txt style={{ color: '#ddd' }}>رجوع</Txt>
+            </Press>
+          </View>
+        )}
+        <Pressable onPress={() => router.back()} style={{ position: 'absolute', top: insets.top + 10, left: 14, width: 42, height: 42, borderRadius: 21, backgroundColor: 'rgba(0,0,0,0.68)', alignItems: 'center', justifyContent: 'center' }}>
+          <Ionicons name="chevron-back" size={25} color="#fff" />
+        </Pressable>
+      </View>
+    );
+  }
   if (!s.url) return <View style={styles.black}><Txt center style={{ color: '#fff', marginTop: 200 }}>{t('error')}</Txt></View>;
   const subStyle = {
     fontSize: SUB_SIZES[settings.subSize] || 19, color: settings.subColor || '#fff',
