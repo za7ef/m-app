@@ -125,7 +125,9 @@ class MVlcView: ExpoView {
     }
     // The built-in torrent engine serves from 127.0.0.1: a small cache makes seeks land fast; remote links keep 3 s.
     let local = u.hasPrefix("http://127.0.0.1:")
-    media.perform(NSSelectorFromString("addOptions:"), with: ["network-caching": local ? 1000 : 3000, "http-reconnect": true])
+    var opts: [String: Any] = ["network-caching": local ? 1000 : 3000, "http-reconnect": true]
+    if startAt > 1 { opts["start-time"] = startAt } // applied by VLC when the stream opens; the later seek is a fallback
+    media.perform(NSSelectorFromString("addOptions:"), with: opts)
     p.setValue(media, forKey: "media")
     onStatus(["status": "loading"])
     if !paused { p.perform(NSSelectorFromString("play")) }

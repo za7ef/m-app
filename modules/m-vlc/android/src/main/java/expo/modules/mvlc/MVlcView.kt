@@ -67,6 +67,7 @@ class MVlcView(context: Context, appContext: AppContext) : ExpoView(context, app
     media.setHWDecoderEnabled(true, false)
     // Local torrent-engine stream: a small cache makes seeks land fast; remote links keep the 3 s default.
     if (u.startsWith("http://127.0.0.1:")) media.addOption(":network-caching=1000")
+    if (startAt > 1) media.addOption(":start-time=$startAt") // applied when the stream opens; the later seek is a fallback
     player.media = media
     media.release()
     onStatus(mapOf("status" to "loading"))

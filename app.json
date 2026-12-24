@@ -2,7 +2,7 @@
   "expo": {
     "name": "M",
     "slug": "m-app",
-    "version": "1.4.13",
+    "version": "1.4.14",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "scheme": [
@@ -31,7 +31,7 @@
           "NSAllowsLocalNetworking": true
         }
       },
-      "buildNumber": "1413"
+      "buildNumber": "1414"
     },
     "plugins": [
       "expo-router",
@@ -61,7 +61,7 @@
     ],
     "android": {
       "package": "com.za7ef.mapp",
-      "versionCode": 1413,
+      "versionCode": 1414,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-fg.png",
         "monochromeImage": "./assets/adaptive-mono.png",

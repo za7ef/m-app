@@ -231,8 +231,22 @@ export default function Player() {
   const pending = useRef(null);
   const commit = useCallback(() => { if (pending.current) { saveProgress(pending.current); pending.current = null; } }, [saveProgress]);
   const commitRef = useRef(commit); commitRef.current = commit;
+  // Resume guard: until playback has actually reached the saved spot, never overwrite the saved position with an
+  // earlier one (a slow start on LTE used to save ~0 s and lose the resume point).
+  const resumeTarget = useRef(s.startAt || 0);
+  useEffect(() => { resumeTarget.current = s.startAt || 0; }, [s.url]);
+  if (resumeTarget.current > 0 && cur >= resumeTarget.current - 15) resumeTarget.current = 0;
+  // Make sure the start position is really applied: both players can ignore an early seek while the stream
+  // (especially a torrent that is still fetching its index) isn't seekable yet. Retry once playback runs.
+  const resumeTries = useRef(0);
+  useEffect(() => { resumeTries.current = 0; }, [s.url]);
   useEffect(() => {
-    if (!s.metaId || !dur || cur < 3) return;
+    const target = s.startAt || 0;
+    if (target < 5 || !dur || resumeTries.current >= 4 || resumeTarget.current === 0) return;
+    if (cur < target - 15) { resumeTries.current += 1; player.currentTime = target; }
+  }, [Math.floor(cur / 2), dur > 0, status]);
+  useEffect(() => {
+    if (!s.metaId || !dur || cur < 3 || resumeTarget.current > 0) return;
     pending.current = { metaId: s.metaId, type: s.type, videoId: s.videoId, name: s.title, poster: s.poster, background: s.background, thumb: s.thumb,
       season: s.season, episode: s.episode, epLabel: s.subtitle, pos: cur, dur, source: s.source };
     if (Math.abs(cur - lastSave.current) < 30) return;
@@ -361,7 +375,7 @@ export default function Player() {
   // Repeated skip taps are added up and sent as one seek, so the engine fetches only the final spot.
   const skipAcc = useRef({ d: 0, tm: null });
   const seek = (d) => {
-    tap(); poke();
+    tap(); poke(); resumeTarget.current = 0;
     const a = skipAcc.current;
     a.d += d;
     clearTimeout(a.tm);
@@ -470,7 +484,7 @@ export default function Player() {
           <View style={[styles.bottom, { paddingBottom: insets.bottom + 10, paddingHorizontal: 16 + Math.max(insets.left, insets.right) }]}>
             <Scrubber cur={cur} dur={dur} buffered={time?.bufferedPosition || 0} accent={th.accent}
               thumbs={thumbsRef}
-              onSeek={(v) => { player.currentTime = v; poke(); }} onDrag={poke} />
+              onSeek={(v) => { resumeTarget.current = 0; player.currentTime = v; poke(); }} onDrag={poke} />
             <Row style={{ justifyContent: 'space-between', marginTop: 4, direction: 'ltr' }}>
               <Txt size={12} style={{ color: '#ddd' }}>{fmt(cur)}</Txt>
               <Txt size={12} style={{ color: '#ddd' }}>-{fmt(dur - cur)}</Txt>
