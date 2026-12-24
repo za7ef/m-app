@@ -11,6 +11,8 @@ export const TORRENT_MODES = ['off', 'direct', 'debrid', 'server'];
 export const TORRENT_SETTINGS = ['torrentMode', 'debridProvider', 'debridToken', 'streamServer', 'directUploadKBps']; // device-only keys
 
 import { Platform } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Network from 'expo-network';
 import { vlcAvailable } from '../modules/m-vlc/src';
 import * as Engine from '../modules/m-torrent/src';
 
@@ -214,8 +216,30 @@ let enginePort = null;
 const CACHE_MB = 2048;
 export const isLocalStream = (url) => typeof url === 'string' && url.startsWith('http://127.0.0.1:');
 
+// A fresh list of working public trackers (ngosang/trackerslist, refreshed daily, cached on the device) is added to
+// every magnet the built-in engine opens, on top of the engine's own built-in list and DHT.
+const TRACKERS_URL = 'https://cdn.jsdelivr.net/gh/ngosang/trackerslist@master/trackers_best.txt';
+const TRACKERS_KEY = 'm-app:bestTrackers';
+let bestTrackers = [];
+let trackersLoaded = false;
+async function refreshTrackers() {
+  if (trackersLoaded) return;
+  trackersLoaded = true;
+  let saved = null;
+  try { saved = JSON.parse((await AsyncStorage.getItem(TRACKERS_KEY)) || 'null'); } catch {}
+  if (saved && Array.isArray(saved.list)) bestTrackers = saved.list;
+  if (saved && Date.now() - saved.t < 24 * 3600 * 1000) return;
+  try {
+    const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 8000);
+    const txt = await fetch(TRACKERS_URL, { signal: ctl.signal }).then((r) => (r.ok ? r.text() : '')).finally(() => clearTimeout(tm));
+    const list = txt.split(/\s+/).filter((x) => /^(udp|https?):\/\/[^\s]+\/announce$/i.test(x)).slice(0, 20);
+    if (list.length) { bestTrackers = list; AsyncStorage.setItem(TRACKERS_KEY, JSON.stringify({ t: Date.now(), list })).catch(() => {}); }
+  } catch {}
+}
+
 let lastUploadKBps = 100;
 async function startEngine(settings) {
+  refreshTrackers().catch(() => {});
   if (!Engine.engineAvailable) throw new TorrentError('notConfigured');
   lastUploadKBps = Number(settings.directUploadKBps) || 100;
   if (enginePort) return enginePort;
@@ -237,7 +261,7 @@ async function resolveDirect(t, settings, opts = {}) {
   const cancelled = () => opts.signal && opts.signal.aborted;
   say({ phase: 'meta' });
   let ih;
-  try { ih = await Engine.addAsync(magnetOf(t)); } catch (e) { throw new TorrentError('network', e?.message); }
+  try { ih = await Engine.addAsync(magnetOf({ ...t, trackers: [...new Set([...(t.trackers || []), ...bestTrackers])] })); } catch (e) { throw new TorrentError('network', e?.message); }
   // Wait for metadata with live status. The torrent is kept on timeout, so trying again continues where it left off.
   let info = null;
   const t0 = Date.now();
@@ -267,7 +291,10 @@ async function resolveDirect(t, settings, opts = {}) {
   }
   const name = encodeURIComponent((f.path.split('/').pop() || 'video.mp4').replace(/[^\w.\-]+/g, '_'));
   const url = `${Engine.streamBase(port)}/${info.infoHash}/${f.index}/${name}`;
-  // Pre-buffer the start (and the end, where MP4 metadata often lives) so the player opens instantly.
+  // Open the player right away. Big HTTP pre-buffer reads (2 MB head + 1 MB tail) used to run here, but they compete
+  // with the player's own reads for the same peers and made start-up slower (dev.to "41 s to 8 s", Torsher).
+  // The engine now raises only the header/index pieces to top priority when the file is first requested, so one
+  // small read is enough to start that and to confirm data is flowing before the player opens.
   say({ phase: 'buffer', file: f.path });
   let done = false;
   const poll = (async () => {
@@ -276,23 +303,18 @@ async function resolveDirect(t, settings, opts = {}) {
       await sleep(1000);
     }
   })();
-  // Pre-buffer requests also stop when the user cancels (they used to run on for up to 90 s and then open the player).
-  const grab = (range) => {
-    const ctl = new AbortController();
-    const tm = setTimeout(() => ctl.abort(), 90000);
-    const onCancel = () => ctl.abort();
-    opts.signal?.addEventListener?.('abort', onCancel);
-    return fetch(url, { headers: { Range: range }, signal: ctl.signal }).then((r) => r.arrayBuffer())
-      .finally(() => { clearTimeout(tm); opts.signal?.removeEventListener?.('abort', onCancel); });
-  };
+  const ctl = new AbortController();
+  const tm = setTimeout(() => ctl.abort(), 60000);
+  const onCancel = () => ctl.abort();
+  opts.signal?.addEventListener?.('abort', onCancel);
   try {
-    await Promise.all([grab('bytes=0-2097151'), f.length > 4194304 ? grab(`bytes=${f.length - 1048576}-${f.length - 1}`) : null]);
+    await fetch(url, { headers: { Range: 'bytes=0-65535' }, signal: ctl.signal }).then((r) => r.arrayBuffer());
   } catch (e) {
     done = true;
     if (cancelled()) { endDirectPlayback(); throw new TorrentError('cancelled'); }
     const st = await Engine.stats(info.infoHash).catch(() => ({}));
     throw new TorrentError('stalled', `peers ${st.peers || 0}, ${Math.round((st.down || 0) / 1048576)} MB`);
-  }
+  } finally { clearTimeout(tm); opts.signal?.removeEventListener?.('abort', onCancel); }
   done = true; await poll;
   if (cancelled()) { endDirectPlayback(); throw new TorrentError('cancelled'); }
   return { url, filename: f.path, infoHash: info.infoHash };
@@ -332,6 +354,7 @@ export async function reviveLocalStream(url, magnet) {
 
 // Start the engine early (DHT bootstrap) so the first play doesn't pay the cold-start cost.
 export function warmEngine(settings) {
+  refreshNet();
   if (settings?.torrentMode !== 'direct' || !Engine.engineAvailable || enginePort) return;
   startEngine(settings).catch(() => {});
 }
@@ -384,10 +407,39 @@ export function sizeBytes(str) {
   const n = parseFloat(m[1].replace(',', '.'));
   return n * Math.pow(1024, ' KMGT'.indexOf((m[2] || ' ').toUpperCase()) || 0);
 }
-// Smallest file first (unknown sizes last), then more seeders.
+// Network type for sorting: on cellular, smaller files and 720p/1080p come first; on Wi-Fi, 1080p and healthy
+// swarms. Refreshed in the background; the first sort uses the last known value.
+let onCellular = false;
+let netT = 0;
+function refreshNet() {
+  if (Date.now() - netT < 15000) return;
+  netT = Date.now();
+  Network.getNetworkStateAsync().then((n) => { onCellular = n?.type === Network.NetworkStateType.CELLULAR; }).catch(() => {});
+}
+export const isOnCellular = () => onCellular;
+
+const torrentRes = (x) => {
+  const txt = `${x.name || ''} ${x.title || ''} ${x.description || ''} ${x.filename || ''}`;
+  const m = txt.match(/(2160|1440|1080|720|576|480|360)p/i);
+  return m ? +m[1] : (/\b4k\b|uhd/i.test(txt) ? 2160 : 0);
+};
+// Score = resolution fit + swarm health − size cost. Few seeders is the main reason a torrent starts slowly, so
+// seeders weigh a lot; dead torrents (0 seeders reported) go last.
+export function torrentScore(x, cellular = onCellular) {
+  const q = torrentRes(x);
+  const fit = cellular
+    ? ({ 2160: 0, 1440: 15, 1080: 35, 720: 40, 576: 25, 480: 25, 360: 10 }[q] ?? 15)
+    : ({ 2160: 30, 1440: 32, 1080: 40, 720: 25, 576: 12, 480: 12, 360: 5 }[q] ?? 15);
+  const seeds = x.seeders || 0;
+  const health = seeds ? Math.min(Math.log2(seeds + 1) * 8, 60) : -40;
+  const b = sizeBytes(x.size);
+  const gb = b == null ? 3 : b / 1073741824;
+  const cost = gb * (cellular ? 6 : 1.5);
+  return fit + health - cost;
+}
 export function sortTorrents(list) {
-  const k = (x) => { const b = sizeBytes(x.size); return b == null ? Infinity : b; };
-  return [...list].sort((a, b) => (k(a) - k(b)) || (b.seeders - a.seeders));
+  refreshNet();
+  return [...list].sort((a, b) => (torrentScore(b) - torrentScore(a)) || (b.seeders - a.seeders));
 }
 
 // ---------- downloads ----------

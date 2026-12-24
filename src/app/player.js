@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { endDirectPlayback, reviveLocalStream, isLocalStream } from '../torrent';
+import { endDirectPlayback, reviveLocalStream, isLocalStream, resolveTorrent, torrentReady, sortTorrents, magnetOf } from '../torrent';
 import { VlcView, VlcPlayer, vlcAvailable } from '../../modules/m-vlc/src';
 import { View, StyleSheet, Pressable, PanResponder, ScrollView, ActivityIndicator, Modal, AppState, Alert } from 'react-native';
 import { useVideoPlayer, VideoView, VideoAirPlayButton } from 'expo-video';
@@ -14,7 +14,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useStore } from '../store';
 import { Txt, Row, Glass, Press } from '../components/ui';
 import { getSession, setSession } from '../session';
-import { getSubtitles, getStreams, streamQuality } from '../addons';
+import { getSubtitles, getStreams, prefetchStreams, streamQuality } from '../addons';
 import { loadSubs } from '../subs';
 import { movieHash, rankSubs, getDelay, saveDelay, subKeyOf } from '../subtools';
 import { createTranslator, GEMINI_MODEL } from '../subtrans';
@@ -123,6 +123,7 @@ export default function Player() {
   const [cues, setCues] = useState([]);
   const [fit, setFit] = useState('contain');
   const [nextCount, setNextCount] = useState(null);
+  const [nextLoading, setNextLoading] = useState(false);
   const nextCancelled = useRef(null); // videoId whose countdown the user cancelled (don't restart it a second later)
   const [locked, setLocked] = useState(false);
 
@@ -272,6 +273,14 @@ export default function Player() {
     return () => sub.remove();
   }, []);
 
+  // Pre-scrape the next episode's sources at 80% (as Seren does), so "next episode" starts without waiting.
+  const prefetched = useRef(null);
+  useEffect(() => {
+    if (!s.next?.video || !dur || cur / dur < 0.8 || prefetched.current === s.next.video.id) return;
+    prefetched.current = s.next.video.id;
+    prefetchStreams(s.type, s.next.video.id, addons);
+  }, [Math.floor(cur / 10)]);
+
   // next episode: countdown in the last 25 s
   useEffect(() => {
     if (!s.next || !dur) return;
@@ -306,13 +315,25 @@ export default function Player() {
     try { res = await getStreams(s.type, nx.id, addons); }
     catch { if (mounted.current) Alert.alert(t('playError')); return; } // offline etc.: say so instead of silently doing nothing
     if (!mounted.current) return;
-    const best = [...res.direct].sort((a, b) => streamQuality(b) - streamQuality(a))[0];
+    let best = [...res.direct].sort((a, b) => streamQuality(b) - streamQuality(a))[0];
+    if (!best && res.torrents.length && torrentReady(settings)) {
+      // Torrent-only shows: prefer the same torrent (season pack) as the current episode, else the best-ranked one.
+      const tt = res.torrents.find((x) => s.source?.infoHash && x.infoHash === s.source.infoHash) || sortTorrents(res.torrents)[0];
+      setNextLoading(true);
+      try {
+        const r = await resolveTorrent(tt, settings, {});
+        best = { ...tt, url: r.url, behaviorHints: { filename: r.filename || tt.filename } };
+      } catch { best = null; }
+      if (mounted.current) setNextLoading(false);
+      if (!mounted.current) return;
+    }
     if (!best) { router.back(); return; }
     const eps = s.episodes || [];
     const i = eps.findIndex((e) => e.id === nx.id);
     const ns = { ...s, filename: best.behaviorHints?.filename || null, magnet: null, url: best.url, fallbacks: best.fallbacks || [], headers: best.behaviorHints?.proxyHeaders?.request, videoId: nx.id, season: nx.season, episode: nx.episode || nx.number,
       subtitle: `${t('season', { n: nx.season })} · ${t('episode', { n: nx.episode || nx.number })}${nx.name ? ' · ' + nx.name : ''}`,
-      thumb: nx.thumbnail, startAt: 0, streamSubs: best.subtitles || [], offline: null, source: { url: best.url, addon: best.addon }, next: eps[i + 1] ? { video: eps[i + 1] } : null };
+      thumb: nx.thumbnail, startAt: 0, streamSubs: best.subtitles || [], offline: null, magnet: best.infoHash ? magnetOf(best) : null,
+      source: best.infoHash ? { infoHash: best.infoHash, fileIdx: best.fileIdx, addon: best.addon, quality: streamQuality(best) || undefined } : { url: best.url, addon: best.addon }, next: eps[i + 1] ? { video: eps[i + 1] } : null };
     setSession(ns); setSess(ns); setSubSel(null); setCues([]);
     const v = wantsVlc(ns.url);
     if (v !== useVlc) setUseVlc(v);
@@ -429,6 +450,7 @@ export default function Player() {
         </Animated.View>
       ) : null}
 
+      {nextLoading ? <View pointerEvents="none" style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}><ActivityIndicator size="large" color="#fff" /></View> : null}
       {nextCount != null ? (
         <Animated.View entering={ZoomIn} style={[styles.skipIntro, { bottom: (show ? 170 : cue ? 120 : 40) + insets.bottom }]}>
           <Row gap={8}>

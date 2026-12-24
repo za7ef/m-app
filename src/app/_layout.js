@@ -10,6 +10,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StoreProvider, useStore } from '../store';
 import { isRTL, onLang } from '../i18n';
 import Intro from '../components/Intro';
+import { warmEngine } from '../torrent';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -80,6 +81,8 @@ function Root() {
   useEffect(() => onLang(() => force((x) => x + 1)), []);
   const router = useRouter();
   useEffect(() => { SplashScreen.hideAsync().catch(() => {}); }, []);
+  // Start the built-in torrent engine (DHT bootstrap) at launch, not on the first title page.
+  useEffect(() => { const id = setTimeout(() => warmEngine(settings), 1500); return () => clearTimeout(id); }, [settings.torrentMode]);
   // No profile chosen yet (launch or "sign out of profile"): show "who's watching".
   useEffect(() => {
     console.log('[gate]', JSON.stringify({ intro, user: user === undefined ? 'unknown' : !!user, prompted: !!settings.accountPrompted, profile: !!profile }));

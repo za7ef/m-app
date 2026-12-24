@@ -12,7 +12,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useStore, useTheme } from '../../../store';
 import { Txt, Row, Btn, IconBtn, Glass, Press, Chips } from '../../../components/ui';
 import { MediaRow, Poster } from '../../../components/media';
-import { getMeta, getStreams, fetchCatalog, streamQuality, allowedFor } from '../../../addons';
+import { getMeta, getStreams, prefetchStreams, fetchCatalog, streamQuality, allowedFor } from '../../../addons';
 import { setSession } from '../../../session';
 import { magnetOf, resolveTorrent, torrentReady, sortTorrents, torrentErrorKey, endDirectPlayback, warmEngine } from '../../../torrent';
 import { t, isRTL, getLang } from '../../../i18n';
@@ -135,6 +135,12 @@ export default function Title() {
     // Resume: replay the exact source last used for this title/episode, if it shows up again.
     const last = auto ? (watched[vid]?.source || (pr && pr.videoId === vid ? pr.source : null)) : null;
     let done = false;
+    // Instant resume: a torrent that was playing before is started right away with its saved info-hash (the engine
+    // and DHT find peers on their own), instead of waiting for every add-on to answer again.
+    if (auto && last?.infoHash && torrentReady(settings) && settings.torrentMode !== 'off') {
+      done = true;
+      playTorrent({ kind: 'torrent', infoHash: last.infoHash, fileIdx: last.fileIdx, trackers: [], addon: last.addon }, video);
+    }
     const tryAuto = (s) => {
       if (done || !auto || !cur()) return;
       if (last?.infoHash) {
@@ -147,16 +153,22 @@ export default function Title() {
       }
     };
     let s = { direct: [], external: [], torrents: [] };
+    let settled = false; // the list counts as loaded once there is enough to choose from; slower add-ons still append
     for (let round = 0; round < 2 && cur(); round++) {
-      if (round) await new Promise((r) => setTimeout(r, 2000));
+      if (round) await new Promise((r) => setTimeout(r, 1500));
       s = await getStreams(type, vid, addonsRef.current, { signal: ctl.signal,
-        onUpdate: (p) => { if (!cur()) return; setSources({ videoId: vid, video, ...p, loading: true }); tryAuto(p); } });
+        onUpdate: (p) => { if (!cur()) return; setSources({ videoId: vid, video, ...p, loading: !settled }); tryAuto(p); } });
       if (s.direct.length || s.external.length || s.torrents.length) break;
     }
     if (!cur()) return;
-    setSources({ videoId: vid, video, ...s, loading: false });
+    settled = true;
+    setSources((old) => (old && old.videoId === vid && (old.direct.length + old.torrents.length + old.external.length) > (s.direct.length + s.torrents.length + s.external.length)
+      ? { ...old, loading: false } : { videoId: vid, video, ...s, loading: false }));
     tryAuto(s);
-    if (!done && auto && !last && s.direct.length) play(pickBest(s.direct), video);
+    if (!done && auto && !last) {
+      if (s.direct.length) play(pickBest(s.direct), video);
+      else if (s.torrents.length && torrentReady(settings)) { done = true; playTorrent(sortTorrents(s.torrents)[0], video); }
+    }
   };
 
   // Torrent source → resolve to a direct URL (debrid / streaming server) → play.
@@ -203,6 +215,14 @@ export default function Title() {
     });
     router.push('/player');
   };
+
+  // Fetch sources as soon as the page opens (movie, or the episode that would play), so pressing play is instant.
+  useEffect(() => {
+    if (!meta || autoplay === '1') return;
+    const v = isSeries ? ((pr && meta.videos?.find((x) => x.id === pr.videoId)) || episodes[0]) : null;
+    const tm = setTimeout(() => prefetchStreams(type, v ? v.id : metaId, addonsRef.current), 400);
+    return () => clearTimeout(tm);
+  }, [meta]);
 
   // Autoplay from hero / continue watching
   useEffect(() => {

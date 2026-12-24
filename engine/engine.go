@@ -65,7 +65,7 @@ func Start(dir string, uploadKBps int) (int, error) {
 	cfg.DisableUTP = false
 	cfg.DisableTCP = false
 	cfg.DisablePEX = false
-	cfg.EstablishedConnsPerTorrent = 40
+	cfg.EstablishedConnsPerTorrent = 80 // Stremio's default profile uses 55 and its "fast" profile 200
 	if uploadKBps <= 0 {
 		uploadKBps = 16
 	}
@@ -227,6 +227,7 @@ func serveStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f := files[idx]
+	primeFile(t, f, h.HexString()+"/"+strconv.Itoa(idx))
 	rd := f.NewReader()
 	defer rd.Close()
 	rd.SetReadahead(32 << 20)
@@ -234,6 +235,49 @@ func serveStream(w http.ResponseWriter, r *http.Request) {
 	rd.SetContext(r.Context())
 	w.Header().Set("Content-Type", mimeOf(f.DisplayPath()))
 	http.ServeContent(w, r, filepath.Base(f.DisplayPath()), time.Time{}, rd)
+}
+
+// primeFile raises only the pieces covering the first 4 MiB (MP4 ftyp/moov, codec init) and the last 8 MiB
+// (moov at the end, MKV Cues) to "now", once per file, so the player can parse the container quickly. The rest is
+// left to the reader's own readahead: pinning more pieces at "now" competes with the piece under the playhead.
+var primed = map[string]bool{}
+
+func primeFile(t *torrent.Torrent, f *torrent.File, key string) {
+	mu.Lock()
+	done := primed[key]
+	primed[key] = true
+	if len(primed) > 200 {
+		primed = map[string]bool{key: true}
+	}
+	mu.Unlock()
+	if done {
+		return
+	}
+	info := t.Info()
+	if info == nil || info.PieceLength <= 0 || f.Length() <= 0 {
+		return
+	}
+	pl := info.PieceLength
+	set := func(from, to int64) { // byte range [from, to) of the file
+		if from < 0 {
+			from = 0
+		}
+		if to > f.Length() {
+			to = f.Length()
+		}
+		if to <= from {
+			return
+		}
+		b := int((f.Offset() + from) / pl)
+		e := int((f.Offset() + to - 1) / pl)
+		for i := b; i <= e && i < t.NumPieces(); i++ {
+			t.Piece(i).SetPriority(torrent.PiecePriorityNow)
+		}
+	}
+	set(0, 4<<20)
+	if f.Length() > 12<<20 {
+		set(f.Length()-8<<20, f.Length())
+	}
 }
 
 func mimeOf(p string) string {
@@ -452,13 +496,14 @@ func AddTorrentURL(url string) (string, error) {
 // Well-known public trackers appended to every magnet (helps the first metadata fetch a lot).
 var defaultTrackers = []string{
 	"udp://tracker.opentrackr.org:1337/announce",
+	"udp://open.demonii.com:1337/announce",
 	"udp://open.stealth.si:80/announce",
 	"udp://tracker.torrent.eu.org:451/announce",
 	"udp://exodus.desync.com:6969/announce",
-	"udp://open.demonii.com:1337/announce",
 	"udp://explodie.org:6969/announce",
-	"udp://tracker.openbittorrent.com:6969/announce",
-	"https://tracker.tamersunion.org:443/announce",
+	"udp://tracker.qu.ax:6969/announce",
+	"udp://tracker.dler.org:6969/announce",
+	"udp://open.tracker.cl:1337/announce",
 	"http://tracker.opentrackr.org:1337/announce",
 }
 

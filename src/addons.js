@@ -1,6 +1,7 @@
 // Client for the open Stremio add-on protocol (manifest / catalog / meta / stream / subtitles).
 // Direct HTTP(S) streams and official "externalUrl" links are used as-is. Torrent (infoHash / magnet) streams are
 // returned separately; the UI resolves them to a direct URL through src/torrent.js (debrid service or streaming server).
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { isTorrentStream, normalizeTorrent } from './torrent';
 
 const CINEMETA = 'https://v3-cinemeta.strem.io/manifest.json';
@@ -168,10 +169,53 @@ export async function getMeta(type, id, addons) {
   throw new Error('no meta');
 }
 
-// Returns { direct: [...], external: [...], torrents: [...] }.
-// onUpdate(partial) fires every time one add-on answers, so the UI can show sources as they arrive.
-// Add-ons that fail or answer empty (cold caches are common) are retried before giving up.
-export async function getStreams(type, id, addons, { onUpdate, signal } = {}) {
+// ---------- streams ----------
+// Fast fetching, as done by AIOStreams/Nuvio/Seren: every add-on is asked in parallel with a short timeout, the
+// answer is returned as soon as there is "enough" (or a deadline passes), and add-ons that are still busy keep
+// filling a short-lived cache so opening the same title or episode again is instant.
+const STREAM_TTL = 45 * 60 * 1000;
+const STREAM_TIMEOUT = 5000; // per request; add-ons that keep timing out get a shorter one
+const STREAM_DEADLINE = 3500; // return what is there after this long, if anything
+const streamCache = new Map(); // key -> { t, v }
+const inflight = new Map(); // key -> Promise
+const STATS_KEY = 'm-app:addonStats';
+let stats = null; // transportUrl -> { ms, fails }
+const loadStats = async () => {
+  if (stats) return stats;
+  try { stats = JSON.parse((await AsyncStorage.getItem(STATS_KEY)) || '{}') || {}; } catch { stats = {}; }
+  return stats;
+};
+let statsT = null;
+const noteAddon = (url, ms, ok) => {
+  if (!stats) return;
+  const o = stats[url] || { ms: 0, fails: 0 };
+  o.ms = o.ms ? Math.round(o.ms * 0.6 + ms * 0.4) : ms;
+  o.fails = ok ? 0 : Math.min(o.fails + 1, 10);
+  stats[url] = o;
+  clearTimeout(statsT);
+  statsT = setTimeout(() => AsyncStorage.setItem(STATS_KEY, JSON.stringify(stats)).catch(() => {}), 1500);
+};
+// Add-ons that failed 3 times in a row are still asked, but with a short timeout and without being waited for.
+export const addonIsSlow = (url) => !!(stats && stats[url] && stats[url].fails >= 3);
+export const addonStats = () => ({ ...(stats || {}) });
+
+const empty = () => ({ direct: [], external: [], torrents: [] });
+const hasAny = (s) => s.direct.length || s.external.length || s.torrents.length;
+const hd = (x) => /(2160|1440|1080)p|4k/i.test(`${x.name || ''} ${x.title || ''} ${x.description || ''}`);
+// "Enough to choose from": a few HD links, or plenty of links of any kind.
+const enough = (s) => s.direct.length + s.torrents.length >= 12 || (s.direct.filter(hd).length + s.torrents.filter(hd).length) >= 4;
+
+const cacheKey = (type, id, addons) => `${type}:${id}:${active(addons).map((a) => a.transportUrl).join('|')}`;
+const memo = (k) => { const h = streamCache.get(k); return h && Date.now() - h.t < STREAM_TTL && hasAny(h.v) ? h.v : null; };
+const store = (k, v) => {
+  if (!hasAny(v)) return;
+  streamCache.set(k, { t: Date.now(), v });
+  if (streamCache.size > 60) streamCache.delete(streamCache.keys().next().value);
+};
+
+// Fetches every add-on in the background; resolves with the final lists when all have answered (or given up).
+// onUpdate(partial) fires every time one add-on answers.
+function fetchAll(type, id, addons, { onUpdate, signal } = {}) {
   const direct = [], external = [], torrents = [];
   const snap = () => ({ direct: [...direct], external: [...external], torrents: [...torrents] });
   const jobs = active(addons).filter((a) => supports(a, 'stream', type, id)).map(async (a) => {
@@ -186,13 +230,16 @@ export async function getStreams(type, id, addons, { onUpdate, signal } = {}) {
       return;
     }
     const u = `${base(a.transportUrl)}/stream/${type}/${encodeURIComponent(id)}.json`;
-    for (let attempt = 0; attempt < 3; attempt++) {
+    const slow = addonIsSlow(a.transportUrl);
+    for (let attempt = 0; attempt < (slow ? 1 : 2); attempt++) { // one retry: cold add-on caches often answer empty first
       if (signal?.aborted) return;
-      if (attempt) await new Promise((r) => setTimeout(r, 1200 * attempt));
+      if (attempt) await new Promise((r) => setTimeout(r, 800));
+      const t0 = Date.now();
       let j;
-      try { j = await getJSON(u, 25000); } catch { continue; }
+      try { j = await getJSON(u, slow ? 2500 : STREAM_TIMEOUT); } catch { noteAddon(a.transportUrl, Date.now() - t0, false); continue; }
+      noteAddon(a.transportUrl, Date.now() - t0, true);
       const list = j?.streams || [];
-      if (!list.length) continue; // cold add-on cache: ask again
+      if (!list.length) continue;
       for (const s of list) {
         if (isTorrentStream(s)) { const tt = normalizeTorrent(s, a.manifest.name); if (tt) torrents.push(tt); continue; }
         if (s.url && /^https?:/i.test(s.url)) direct.push({ ...s, addon: a.manifest.name });
@@ -202,8 +249,44 @@ export async function getStreams(type, id, addons, { onUpdate, signal } = {}) {
       return;
     }
   });
-  await Promise.all(jobs);
-  return snap();
+  return { all: Promise.all(jobs).then(snap), snap };
+}
+
+// Returns { direct: [...], external: [...], torrents: [...] } as soon as there is enough to choose from, after
+// STREAM_DEADLINE with whatever arrived, or when every add-on is done. onUpdate keeps firing for add-ons that
+// answer later; the final full list is cached for the next open.
+export async function getStreams(type, id, addons, { onUpdate, signal, wait = 'early' } = {}) {
+  await loadStats();
+  const k = cacheKey(type, id, addons);
+  const hit = memo(k);
+  if (hit) { onUpdate?.(hit); return hit; }
+  if (inflight.has(k)) { // a prefetch is already running: join it
+    const v = await inflight.get(k);
+    if (signal?.aborted) return empty();
+    onUpdate?.(v);
+    return v;
+  }
+  let notify = null;
+  const { all, snap } = fetchAll(type, id, addons, { signal, onUpdate: (p) => { onUpdate?.(p); notify?.(p); } });
+  const done = all.then((v) => { if (!signal?.aborted) store(k, v); return v; }); // a cancelled fetch is partial: don't cache it
+  if (wait !== 'early') return done;
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (v) => { if (settled) return; settled = true; clearTimeout(tm); notify = null; resolve(v); };
+    notify = (p) => { if (enough(p)) finish(p); };
+    const tm = setTimeout(() => { const p = snap(); if (hasAny(p)) finish(p); }, STREAM_DEADLINE);
+    done.then(finish, () => finish(snap()));
+  });
+}
+
+// Fetches streams ahead of time (title page opened, next episode coming up) so pressing play is instant.
+export function prefetchStreams(type, id, addons) {
+  if (!id) return;
+  const k = cacheKey(type, id, addons);
+  if (memo(k) || inflight.has(k)) return;
+  const p = loadStats().then(() => fetchAll(type, id, addons).all).then((v) => { store(k, v); return v; }, () => empty())
+    .finally(() => inflight.delete(k));
+  inflight.set(k, p);
 }
 
 // extra: { videoHash, videoSize, filename } — Stremio subtitle extras; OpenSubtitles uses the hash to put exact

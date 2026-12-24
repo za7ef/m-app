@@ -15,7 +15,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Version
-        run: echo "VER=$(node -p "require('./app.json').expo.version")" >> $GITHUB_ENV
+        run: |
+          echo "VER=$(node -p "require('./app.json').expo.version")" >> $GITHUB_ENV
+          echo "BUILD=$(node -p "require('./app.json').expo.ios.buildNumber")" >> $GITHUB_ENV
       - name: التحقق من عدم تكرار رقم الإصدار
         env:
           GH_TOKEN: ${{ github.token }}
@@ -74,7 +76,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.VER }}
-          name: M v${{ env.VER }}
+          name: M ${{ env.VER }} (Build ${{ env.BUILD }})
           target_commitish: ${{ github.sha }}
           body_path: RELEASE_NOTES.md
           make_latest: true
