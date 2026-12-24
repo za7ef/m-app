@@ -8,8 +8,8 @@ import { useStore, useTheme } from '../../store';
 import { Txt, Row, Section, Item, Toggle, Chips, IconBtn, Press, Glass, Btn } from '../../components/ui';
 import { Avatar, PinPad } from '../../components/ProfileGate';
 import { THEMES, THEME_ORDER } from '../../theme';
-import { t, LANGS, CONTENT_LANGS } from '../../i18n';
-import { APP_NAME, APP_VERSION } from '../../config';
+import { t, LANGS, CONTENT_LANGS, getLang } from '../../i18n';
+import { appName, APP_VERSION } from '../../config';
 import { vlcAvailable } from '../../../modules/m-vlc/src';
 import { DEBRID_PROVIDERS, testTorrentSetup, torrentErrorKey, directAvailable, clearTorrentCache, torrentCacheSize } from '../../torrent';
 import { hiddenCount, clearHidden } from '../../hardsub';
@@ -264,7 +264,7 @@ export default function Settings() {
           <Item icon="hand-left-outline" label={t('privacy')} onPress={() => router.push('/legal/privacy')} />
           <Item icon="help-buoy-outline" label={t('help')} onPress={() => router.push('/legal/help')} last />
         </Section>
-        <Txt dim center size={12}>{APP_NAME} · v{APP_VERSION}</Txt>
+        <Txt dim center size={12}>{appName(getLang())} · v{APP_VERSION}</Txt>
       </ScrollView>
       <Modal visible={!!pwAsk} transparent animationType="fade" onRequestClose={() => setPwAsk(null)}>
         <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'center', padding: 24 }}>

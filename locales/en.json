@@ -1,0 +1,9 @@
+{
+  "ios": {
+    "CFBundleDisplayName": "Sahra",
+    "CFBundleName": "Sahra"
+  },
+  "android": {
+    "app_name": "Sahra"
+  }
+}

@@ -1,4 +1,4 @@
-import { APP_NAME, DEVELOPER, DEVELOPER_URL } from './config';
+import { APP_NAME, APP_NAME_EN, DEVELOPER, DEVELOPER_URL } from './config';
 export const EFFECTIVE = '2026-11-11';
 
 export const LEGAL = {
@@ -19,7 +19,7 @@ export const LEGAL = {
     ],
     en: [
       ['', `Effective: ${EFFECTIVE}. Developer: ${DEVELOPER}.`],
-      ['1. What the app is', `${APP_NAME} is a media center that shows catalogs and metadata from third-party add-ons using an open protocol. It hosts no movies, series or files and uploads no content.`],
+      ['1. What the app is', `${APP_NAME_EN} is a media center that shows catalogs and metadata from third-party add-ons using an open protocol. It hosts no movies, series or files and uploads no content.`],
       ['2. Add-ons', 'Add-ons are run by third parties. The app provides no content, hosts or indexes no files, and does not include or recommend any torrent add-ons. You alone are responsible for the add-ons you install, the sources you play, the content you access through them, and making sure you have the right to watch it.'],
       ['3. Torrents and debrid services', 'Torrent support is an optional technical feature, off by default, that works only if you turn it on and connect your own debrid account (such as Real-Debrid or TorBox) or a server you run, or turn on direct mode. In direct mode your device connects to other peers and uploads pieces of the file to them while streaming, so your IP address is visible to them. You alone are responsible for the debrid accounts and servers you use, for following their terms, and for complying with the copyright laws of your country. The developer is not liable for the content you access or how you use this feature.'],
       ['Account', 'An account is optional. You are responsible for keeping your password safe and for activity under your account. The sync service may change or stop without notice.'],

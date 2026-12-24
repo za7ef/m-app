@@ -6,7 +6,7 @@
 
 ### 1. طبيعة التطبيق
 
-M مركز وسائط يعرض كتالوجات ومعلومات تأتي من إضافات خارجية تعمل ببروتوكول مفتوح. لا يستضيف التطبيق أي فيلم أو مسلسل أو ملف، ولا يرفع أي محتوى.
+سهرة مركز وسائط يعرض كتالوجات ومعلومات تأتي من إضافات خارجية تعمل ببروتوكول مفتوح. لا يستضيف التطبيق أي فيلم أو مسلسل أو ملف، ولا يرفع أي محتوى.
 
 ### 2. الإضافات
 
@@ -58,7 +58,7 @@ Effective: 2026-11-11. Developer: za7ef.
 
 ### 1. What the app is
 
-M is a media center that shows catalogs and metadata from third-party add-ons using an open protocol. It hosts no movies, series or files and uploads no content.
+Sahra is a media center that shows catalogs and metadata from third-party add-ons using an open protocol. It hosts no movies, series or files and uploads no content.
 
 ### 2. Add-ons
 

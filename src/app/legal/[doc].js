@@ -7,7 +7,7 @@ import { useStore, useTheme } from '../../store';
 import { Txt, Row, IconBtn, Section, Item, Glass, Press } from '../../components/ui';
 import { LEGAL } from '../../legal';
 import { t, getLang } from '../../i18n';
-import { APP_NAME, APP_VERSION, DEVELOPER_URL, REPO_URL } from '../../config';
+import { appName, APP_VERSION, DEVELOPER_URL, REPO_URL } from '../../config';
 
 export default function Legal() {
   const th = useTheme();
@@ -52,7 +52,7 @@ function About({ th }) {
     <View>
       <View style={{ alignItems: 'center', marginVertical: 16 }}>
         <Image source={require('../../../assets/icon.png')} style={{ width: 96, height: 96, borderRadius: 22 }} />
-        <Txt bold center size={24} style={{ marginTop: 12 }}>{APP_NAME}</Txt>
+        <Txt bold center size={24} style={{ marginTop: 12 }}>{appName(getLang())}</Txt>
         <Txt sub center size={13}>v{APP_VERSION}</Txt>
       </View>
       <Txt size={15} style={{ marginHorizontal: 20, marginBottom: 22, lineHeight: 24 }}>{t('aboutDesc')}</Txt>

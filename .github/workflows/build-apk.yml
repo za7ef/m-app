@@ -66,18 +66,18 @@ jobs:
       - name: Collect APK
         run: |
           mkdir -p out
-          cp android/app/build/outputs/apk/release/app-release.apk "out/M-${VER}.apk"
-          "$ANDROID_HOME"/build-tools/$(ls "$ANDROID_HOME"/build-tools | sort -V | tail -1)/apksigner verify --print-certs "out/M-${VER}.apk" | head -5
+          cp android/app/build/outputs/apk/release/app-release.apk "out/Sahra-${VER}.apk"
+          "$ANDROID_HOME"/build-tools/$(ls "$ANDROID_HOME"/build-tools | sort -V | tail -1)/apksigner verify --print-certs "out/Sahra-${VER}.apk" | head -5
       - uses: actions/upload-artifact@v4
         with:
           name: m-app-${{ env.VER }}-apk
-          path: out/M-${{ env.VER }}.apk
+          path: out/Sahra-${{ env.VER }}.apk
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.VER }}
-          name: M ${{ env.VER }} (Build ${{ env.BUILD }})
+          name: Sahra ${{ env.VER }} (Build ${{ env.BUILD }})
           target_commitish: ${{ github.sha }}
           body_path: RELEASE_NOTES.md
           make_latest: true
-          files: out/M-${{ env.VER }}.apk
+          files: out/Sahra-${{ env.VER }}.apk
