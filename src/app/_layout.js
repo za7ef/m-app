@@ -104,7 +104,7 @@ function Root() {
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: th.bg }, animation: 'fade' }}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="title/[type]/[id]" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
-        <Stack.Screen name="player" options={{ presentation: 'fullScreenModal', animation: 'fade', orientation: 'all' }} />
+        <Stack.Screen name="player" options={{ presentation: 'fullScreenModal', animation: 'fade', orientation: 'all', gestureEnabled: true }} />
         <Stack.Screen name="profiles" options={{ presentation: 'fullScreenModal', animation: 'fade', gestureEnabled: false }} />
         <Stack.Screen name="account" options={{ presentation: 'fullScreenModal', animation: 'fade' }} />
         <Stack.Screen name="search" options={{ animation: 'fade_from_bottom' }} />

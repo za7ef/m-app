@@ -129,9 +129,9 @@ export default function Title() {
     const vid = video ? video.id : metaId;
     if (dls[vid]?.status === 'done' && await playOffline(video)) return; // downloaded: play from the device
 
-    // Torrent playback OFF means VidAPI is the selected playback provider. Open it immediately:
+    // Playback mode "VidAPI" (a choice in the torrent playback setting) opens the embed immediately:
     // do not fetch add-on streams or show the source/server picker in this mode.
-    if (settings.torrentMode === 'off') {
+    if (settings.torrentMode === 'vidapi') {
       const mediaId = meta?.imdb_id || meta?.imdbId || meta?.id || metaId;
       const watchedItem = watched[vid] || (pr && pr.videoId === vid ? pr : null);
       const resumeAt = settings.resume && watchedItem && watchedItem.pos < (watchedItem.dur || 1) * 0.95 ? watchedItem.pos : 0;
@@ -169,7 +169,7 @@ export default function Title() {
     let done = false;
     // Instant resume: a torrent that was playing before is started right away with its saved info-hash (the engine
     // and DHT find peers on their own), instead of waiting for every add-on to answer again.
-    if (auto && last?.infoHash && torrentReady(settings) && settings.torrentMode !== 'off') {
+    if (auto && last?.infoHash && torrentReady(settings) && settings.torrentMode !== 'off' && settings.torrentMode !== 'vidapi') {
       done = true;
       playTorrent({ kind: 'torrent', infoHash: last.infoHash, fileIdx: last.fileIdx, trackers: [], addon: last.addon }, video);
     }

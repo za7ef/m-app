@@ -187,7 +187,7 @@ export default function Settings() {
                 }
                 setSetting('torrentMode', v);
               }}
-              options={[['off', t('torrentMode_off')], ['direct', t('torrentMode_direct')], ['debrid', t('torrentMode_debrid')], ['server', t('torrentMode_server')]]} /> : null}
+              options={[['off', t('torrentMode_off')], ['direct', t('torrentMode_direct')], ['debrid', t('torrentMode_debrid')], ['server', t('torrentMode_server')], ['vidapi', t('torrentMode_vidapi')]]} /> : null}
           </Item>
           {s.torrentMode === 'direct' ? (
             <>
@@ -217,7 +217,7 @@ export default function Settings() {
                 style={{ color: th.text, backgroundColor: th.card, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, marginTop: 10, fontSize: 15, textAlign: 'left', writingDirection: 'ltr' }} />
             </Item>
           ) : null}
-          {s.torrentMode !== 'off' ? (
+          {s.torrentMode !== 'off' && s.torrentMode !== 'vidapi' ? (
             <Item icon="pulse-outline" label={t('torrentTest')} last right={testing ? <ActivityIndicator color={th.accent} /> : null}
               onPress={async () => {
                 if (testing) return;

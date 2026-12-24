@@ -34,6 +34,7 @@ export const VIDAPI_BRIDGE_JS = `(function(){
   window.addEventListener('message', function(e){
     var d = e.data;
     if (typeof d === 'string') { try { d = JSON.parse(d); } catch (x) { return; } }
+    if (d && (d.__sahra === 'touch' || d.__sahra === 'swipeDown' || d.__sahra === 'rotate')) { send({ k: d.__sahra }); return; }
     if (!d || typeof d !== 'object' || d.type !== 'PLAYER_EVENT' || !d.data) return;
     send({ k: 'ev', s: d.data.player_status, t: d.data.player_progress, d: d.data.player_duration });
   });
@@ -46,8 +47,58 @@ export const VIDAPI_BRIDGE_JS = `(function(){
 // Parses a bridge message into { status, pos, dur } or null.
 export function parseVidApiMsg(raw) {
   let m; try { m = JSON.parse(raw); } catch { return null; }
+  if (m && (m.k === 'touch' || m.k === 'swipeDown' || m.k === 'rotate')) return { gesture: m.k };
   if (!m || (m.k !== 'ev' && m.k !== 'v')) return null;
   const pos = Number(m.t), dur = Number(m.d);
   if (!Number.isFinite(pos) || pos < 0) return null;
   return { status: typeof m.s === 'string' ? m.s : '', pos, dur: Number.isFinite(dur) && dur > 0 ? dur : 0 };
 }
+
+// Runs in every frame (the video lives in a cross-origin iframe).
+// 1) Cosmetic only: iOS also draws the inline <video>'s own text-track cues, so subtitles appeared twice
+//    (the player's styled line plus a faded copy under the controls). This hides the native cue rendering;
+//    the player's own subtitle layer is untouched.
+// 2) Passive touch watching (never preventDefault, never stops the event): any touch shows our back button,
+//    a fast downward swipe closes the player. Inner frames hand the signal to the top page, which forwards it.
+export const HIDE_NATIVE_CUES_JS = `(function(){
+  if (window.__sahraFrame) return; window.__sahraFrame = true;
+  try {
+    var st = document.createElement('style'); st.id = '__sahraCues';
+    st.textContent = 'video::cue{opacity:0!important;color:transparent!important;background:transparent!important;text-shadow:none!important}'
+      + 'video::-webkit-media-text-track-container{display:none!important}';
+    (document.head || document.documentElement).appendChild(st);
+  } catch (e) {}
+  function sig(k){
+    try {
+      if (window === window.top) { window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify({ k: k })); }
+      else { window.top.postMessage({ __sahra: k }, '*'); }
+    } catch (e) {}
+  }
+  var y0 = 0, x0 = 0, t0 = 0, lastTouch = 0;
+  var opt = { passive: true, capture: true };
+  window.addEventListener('touchstart', function(e){
+    var p = e.touches && e.touches[0]; if (!p) return;
+    x0 = p.clientX; y0 = p.clientY; t0 = Date.now();
+    if (t0 - lastTouch > 400) { lastTouch = t0; sig('touch'); }
+  }, opt);
+  window.addEventListener('touchend', function(e){
+    var p = e.changedTouches && e.changedTouches[0]; if (!p) return;
+    var dy = p.clientY - y0, dx = p.clientX - x0, dt = Date.now() - t0;
+    if (dy > 120 && Math.abs(dx) < dy * 0.5 && dt < 600) sig('swipeDown');
+  }, opt);
+  // Their fullscreen button: on iPhone it opens Apple's native player (no subtitle menu). If it does, exit it right
+  // away and ask the app to rotate to landscape instead. Untested against their live player.
+  document.addEventListener('webkitbeginfullscreen', function(e){
+    try { var v = e.target; setTimeout(function(){ try { v.webkitExitFullscreen && v.webkitExitFullscreen(); } catch (x) {} }, 0); } catch (x) {}
+    sig('rotate');
+  }, true);
+  function fsChange(){
+    var el = document.fullscreenElement || document.webkitFullscreenElement;
+    if (!el) return;
+    try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (x) {}
+    sig('rotate');
+  }
+  document.addEventListener('fullscreenchange', fsChange, true);
+  document.addEventListener('webkitfullscreenchange', fsChange, true);
+  window.addEventListener('pointerdown', function(e){ if (e.pointerType !== 'touch' && Date.now() - lastTouch > 400) { lastTouch = Date.now(); sig('touch'); } }, opt);
+})(); true;`;

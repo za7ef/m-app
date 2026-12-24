@@ -1,7 +1,7 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { endDirectPlayback, reviveLocalStream, isLocalStream, resolveTorrent, torrentReady, sortTorrents, magnetOf, localTorrentStats, setBackgroundPlayback } from '../torrent';
 import { VlcView, VlcPlayer, vlcAvailable } from '../../modules/m-vlc/src';
-import { View, StyleSheet, Pressable, PanResponder, ScrollView, ActivityIndicator, Modal, AppState, Alert } from 'react-native';
+import { View, StyleSheet, Pressable, PanResponder, ScrollView, ActivityIndicator, Modal, AppState, Alert, BackHandler, useWindowDimensions } from 'react-native';
 import { useVideoPlayer, VideoView, VideoAirPlayButton } from 'expo-video';
 import { Platform } from 'react-native';
 import { useEvent } from 'expo';
@@ -20,7 +20,7 @@ import { createThumbs } from '../thumbs';
 import { filterSources } from '../hardsub';
 import { Image } from 'expo-image';
 import { WebView } from 'react-native-webview';
-import { isVidApiNav, VIDAPI_BRIDGE_JS, parseVidApiMsg } from '../vidapi';
+import { isVidApiNav, VIDAPI_BRIDGE_JS, HIDE_NATIVE_CUES_JS, parseVidApiMsg } from '../vidapi';
 import { movieHash, rankSubs, getDelay, saveDelay, subKeyOf } from '../subtools';
 import { createTranslator, GEMINI_MODEL } from '../subtrans';
 import { getLang } from '../i18n';
@@ -51,18 +51,48 @@ export default function Player() {
   const s = sess || {};
   const [embedFailed, setEmbedFailed] = useState(false);
   useEffect(() => { setEmbedFailed(false); }, [s.embedUrl]);
-  // back button over the VidAPI player hides itself after 4 s; a tap in the top corner brings it back
-  const [embedBack, setEmbedBack] = useState(true);
-  const embedBackTimer = useRef(null);
-  const showEmbedBack = useCallback(() => {
-    setEmbedBack(true); clearTimeout(embedBackTimer.current);
-    embedBackTimer.current = setTimeout(() => setEmbedBack(false), 4000);
+  // VidAPI screen: Android hardware back always closes the player
+  useEffect(() => {
+    if (!s.embedUrl || Platform.OS !== 'android') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => { router.back(); return true; });
+    return () => sub.remove();
+  }, [s.embedUrl]);
+  const { width: winW, height: winH } = useWindowDimensions();
+  const landscape = winW > winH;
+  const [backOn, setBackOn] = useState(false);
+  const backOp = useSharedValue(0);
+  const backTimer = useRef(null);
+  const showBack = useCallback(() => {
+    setBackOn(true); backOp.value = withTiming(1, { duration: 150 });
+    clearTimeout(backTimer.current);
+    backTimer.current = setTimeout(() => { backOp.value = withTiming(0, { duration: 400 }); setBackOn(false); }, 3000);
   }, []);
-  useEffect(() => { if (s.embedUrl) showEmbedBack(); return () => clearTimeout(embedBackTimer.current); }, [s.embedUrl]);
+  useEffect(() => { if (s.embedUrl) showBack(); return () => clearTimeout(backTimer.current); }, [landscape, s.embedUrl]); // also on rotate
+  showBackRef.current = showBack;
+  // our own rotate button (instead of their fullscreen, which opens Apple's player on iPhone)
+  const toggleRotate = useCallback((forceLand) => {
+    showBack();
+    if (forceLand || !landscape) ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.LANDSCAPE).catch(() => {});
+    else ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).then(() => setTimeout(() => ScreenOrientation.unlockAsync().catch(() => {}), 900)).catch(() => {});
+  }, [landscape, showBack]);
+  toggleRotateRef.current = toggleRotate;
+  const backSt = useAnimatedStyle(() => ({ opacity: backOp.value }));
+  const stripPan = useMemo(() => PanResponder.create({
+    onStartShouldSetPanResponder: () => true,
+    onPanResponderGrant: () => showBack(),
+    onPanResponderRelease: (_, g) => { if (g.dy > 90 && Math.abs(g.dx) < g.dy * 0.6) router.back(); },
+  }), [showBack]);
+  const edgePan = useMemo(() => PanResponder.create({
+    onStartShouldSetPanResponder: () => true,
+    onMoveShouldSetPanResponder: (_, g) => g.dx > 10,
+    onPanResponderRelease: (_, g) => { if (g.dx > 70 && Math.abs(g.dy) < 80) router.back(); },
+  }), []);
   // VidAPI progress: an entry is written as soon as the title opens (so it shows in history and «تابع المشاهدة»),
   // then updated from the player's PLAYER_EVENT messages every ~5 s, on pause/seek, on background and on close.
   // Rules match the native player: no write with an earlier spot before playback reaches the resume point,
   // and >= 90 % counts as finished (saved at the end so it leaves «تابع المشاهدة»).
+  const showBackRef = useRef(null);
+  const toggleRotateRef = useRef(null);
   const embed = useRef({ pending: null, last: 0, target: 0, wrote: false });
   const embedEntry = (pos, dur) => ({ metaId: s.metaId, type: s.type, videoId: s.videoId, name: s.title, poster: s.poster,
     background: s.background, thumb: s.thumb, season: s.season, episode: s.episode, epLabel: s.subtitle, pos, dur, source: s.source });
@@ -79,6 +109,9 @@ export default function Player() {
   }, [s.embedUrl]);
   const onEmbedMessage = useCallback((ev) => {
     const m = parseVidApiMsg(ev?.nativeEvent?.data);
+    if (m?.gesture === 'touch') { showBackRef.current?.(); return; }
+    if (m?.gesture === 'swipeDown') { router.back(); return; }
+    if (m?.gesture === 'rotate') { toggleRotateRef.current?.(true); return; }
     if (!m || !m.dur || !s.metaId) return;
     const e = embed.current;
     if (m.status === 'seeked') e.target = 0; // the user moved on purpose
@@ -460,14 +493,18 @@ export default function Player() {
   const showSkipIntro = settings.skipIntro && cur > 5 && cur < 180 && dur > 600 && s.episode;
 
   if (s.embedUrl) {
+    const pad = landscape
+      ? {} // landscape: edge to edge
+      : { paddingTop: insets.top, paddingBottom: insets.bottom };
     return (
-      <View style={styles.black}>
+      <View style={[styles.black, pad]}>
         {settings.keepAwake ? <KeepAwake /> : null}
+
         {!embedFailed ? (
           <WebView
             key={s.embedUrl}
             source={{ uri: s.embedUrl }}
-            style={StyleSheet.absoluteFill}
+            style={{ flex: 1, backgroundColor: '#000' }}
             javaScriptEnabled
             domStorageEnabled
             // iOS: play inside the page so VidAPI's own player (language/subtitle menu) is used, not Apple's fullscreen player.
@@ -478,6 +515,8 @@ export default function Player() {
             setSupportMultipleWindows={false}
             originWhitelist={['https://*']}
             injectedJavaScriptBeforeContentLoaded={VIDAPI_BRIDGE_JS}
+            injectedJavaScript={HIDE_NATIVE_CUES_JS}
+            injectedJavaScriptForMainFrameOnly={false}
             onMessage={onEmbedMessage}
             onShouldStartLoadWithRequest={(r) => r.isTopFrame === false || isVidApiNav(r.url)}
             onError={() => setEmbedFailed(true)}
@@ -495,14 +534,21 @@ export default function Player() {
             </Press>
           </View>
         )}
-        {embedBack ? (
-          <Pressable onPress={() => router.back()} style={{ position: 'absolute', top: insets.top + 10, left: 14, width: 42, height: 42, borderRadius: 21, backgroundColor: 'rgba(0,0,0,0.68)', alignItems: 'center', justifyContent: 'center' }}>
-          <Ionicons name="chevron-back" size={25} color="#fff" />
-        </Pressable>
-        ) : (
-          // invisible hot spot in the corner: tap to show the back button again
-          <Pressable onPress={showEmbedBack} style={{ position: 'absolute', top: insets.top, left: 0, width: 64, height: 64 }} />
-        )}
+        {/* back button: hidden until the screen is touched (or the phone rotates), fades after 3 s */}
+        <Animated.View pointerEvents={backOn ? 'auto' : 'none'} style={[{ position: 'absolute', zIndex: 50, top: Math.max(insets.top, 8) + 4, left: Math.max(insets.left, 8) + 6 }, backSt]}>
+          <Pressable onPress={() => router.back()} hitSlop={10} style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' }}>
+            <Ionicons name="chevron-back" size={24} color="#fff" />
+          </Pressable>
+        </Animated.View>
+        <Animated.View pointerEvents={backOn ? 'auto' : 'none'} style={[{ position: 'absolute', zIndex: 50, top: Math.max(insets.top, 8) + 4, right: Math.max(insets.right, 8) + 6 }, backSt]}>
+          <Pressable onPress={() => toggleRotate(false)} hitSlop={10} style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' }}>
+            <Ionicons name={landscape ? 'contract-outline' : 'expand-outline'} size={20} color="#fff" />
+          </Pressable>
+        </Animated.View>
+        {/* thin gesture strips: top (tap shows the button, swipe down closes) and left edge (swipe right closes).
+            The centre is left to their player. */}
+        <View {...stripPan.panHandlers} style={{ position: 'absolute', zIndex: 40, top: 0, left: 60, right: 60, height: (landscape ? 0 : insets.top) + 28 }} />
+        <View {...edgePan.panHandlers} style={{ position: 'absolute', zIndex: 40, top: 60, bottom: 60, left: 0, width: Math.max(insets.left, 0) + 16 }} />
       </View>
     );
   }
