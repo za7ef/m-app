@@ -11,7 +11,7 @@ permissions:
 jobs:
   ios:
     runs-on: macos-26-intel # needs Xcode 26.6+ (macos-15-intel has only 26.3); arm64 macos-latest is the fallback when it has capacity
-    timeout-minutes: 60
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
       - name: Version
