@@ -51,6 +51,14 @@ export default function Player() {
   const s = sess || {};
   const [embedFailed, setEmbedFailed] = useState(false);
   useEffect(() => { setEmbedFailed(false); }, [s.embedUrl]);
+  // back button over the VidAPI player hides itself after 4 s; a tap in the top corner brings it back
+  const [embedBack, setEmbedBack] = useState(true);
+  const embedBackTimer = useRef(null);
+  const showEmbedBack = useCallback(() => {
+    setEmbedBack(true); clearTimeout(embedBackTimer.current);
+    embedBackTimer.current = setTimeout(() => setEmbedBack(false), 4000);
+  }, []);
+  useEffect(() => { if (s.embedUrl) showEmbedBack(); return () => clearTimeout(embedBackTimer.current); }, [s.embedUrl]);
   // VidAPI progress: an entry is written as soon as the title opens (so it shows in history and «تابع المشاهدة»),
   // then updated from the player's PLAYER_EVENT messages every ~5 s, on pause/seek, on background and on close.
   // Rules match the native player: no write with an earlier spot before playback reaches the resume point,
@@ -462,7 +470,10 @@ export default function Player() {
             style={StyleSheet.absoluteFill}
             javaScriptEnabled
             domStorageEnabled
-            allowsFullscreenVideo
+            // iOS: play inside the page so VidAPI's own player (language/subtitle menu) is used, not Apple's fullscreen player.
+            allowsInlineMediaPlayback
+            allowsFullscreenVideo={Platform.OS === 'android'}
+            allowsPictureInPictureMediaPlayback
             mediaPlaybackRequiresUserAction={false}
             setSupportMultipleWindows={false}
             originWhitelist={['https://*']}
@@ -484,9 +495,14 @@ export default function Player() {
             </Press>
           </View>
         )}
-        <Pressable onPress={() => router.back()} style={{ position: 'absolute', top: insets.top + 10, left: 14, width: 42, height: 42, borderRadius: 21, backgroundColor: 'rgba(0,0,0,0.68)', alignItems: 'center', justifyContent: 'center' }}>
+        {embedBack ? (
+          <Pressable onPress={() => router.back()} style={{ position: 'absolute', top: insets.top + 10, left: 14, width: 42, height: 42, borderRadius: 21, backgroundColor: 'rgba(0,0,0,0.68)', alignItems: 'center', justifyContent: 'center' }}>
           <Ionicons name="chevron-back" size={25} color="#fff" />
         </Pressable>
+        ) : (
+          // invisible hot spot in the corner: tap to show the back button again
+          <Pressable onPress={showEmbedBack} style={{ position: 'absolute', top: insets.top, left: 0, width: 64, height: 64 }} />
+        )}
       </View>
     );
   }
