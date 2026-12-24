@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   ios:
-    runs-on: macos-latest # needs Xcode 26.6+ (macos-15-intel only has 26.3, which fails on expo-modules-jsi)
+    runs-on: macos-26-intel # needs Xcode 26.6+ (macos-15-intel has only 26.3); arm64 macos-latest is the fallback when it has capacity
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
