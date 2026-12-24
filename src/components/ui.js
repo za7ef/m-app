@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, Pressable, Switch, StyleSheet, Platform } from 'react-native';
+import { View, Text, Pressable, Switch, StyleSheet, Platform, ActivityIndicator } from 'react-native';
 import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
 import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -85,14 +85,14 @@ export function Press({ onPress, onLongPress, style, children, scale = 0.96, dis
   );
 }
 
-export function Btn({ title, icon, onPress, kind = 'primary', style, small, disabled }) {
+export function Btn({ title, icon, onPress, kind = 'primary', style, small, disabled, loading }) {
   const th = useTheme();
   const primary = kind === 'primary';
   const light = kind === 'light';
   const fg = primary ? th.onAccent : light ? '#000' : th.text;
   const inner = (
     <Row gap={8} style={{ justifyContent: 'center', paddingVertical: small ? 9 : 13, paddingHorizontal: small ? 14 : 20 }}>
-      {icon ? <Ionicons name={icon} size={small ? 17 : 21} color={fg} /> : null}
+      {loading ? <ActivityIndicator size="small" color={fg} style={{ width: small ? 17 : 21 }} /> : icon ? <Ionicons name={icon} size={small ? 17 : 21} color={fg} /> : null}
       {title ? <Txt bold size={small ? 14 : 16} style={{ color: fg }}>{title}</Txt> : null}
     </Row>
   );

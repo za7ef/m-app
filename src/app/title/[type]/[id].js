@@ -287,6 +287,7 @@ export default function Title() {
           </Row>
 
           <Btn kind="light" icon="play" title={pr ? t('resume') : t('play')} style={{ marginTop: 16 }}
+            loading={!!resolving || !!sources?.loading}
             onPress={() => {
               if (isSeries) openSources((pr && meta.videos.find((x) => x.id === pr.videoId)) || episodes[0], true);
               else openSources(null, true);
