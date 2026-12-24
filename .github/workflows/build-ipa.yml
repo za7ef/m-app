@@ -24,7 +24,9 @@ jobs:
         run: |
           # لا يُبنى رقم إصدار سبق نشره من commit آخر؛ لإصدار جديد شغّل سير العمل «إصدار جديد»
           T=$(gh api "repos/${{ github.repository }}/git/ref/tags/v${VER}" --jq .object.sha 2>/dev/null || true)
-          if [ -n "$T" ] && [ "$T" != "${{ github.sha }}" ]; then
+          # استثناء: إعادة بناء IPA لإصدار منشور ينقصه ملف IPA (مثل انتهاء مهلة البناء السابق)
+          HAS=$(gh api "repos/${{ github.repository }}/releases/tags/v${VER}" --jq '[.assets[].name|select(endswith(".ipa"))]|length' 2>/dev/null || echo 0)
+          if [ -n "$T" ] && [ "$T" != "${{ github.sha }}" ] && [ "$HAS" != "0" ]; then
             echo "::error::الإصدار v${VER} منشور من قبل. شغّل سير العمل «إصدار جديد» لرفع رقم الإصدار تلقائيًا."
             exit 1
           fi
