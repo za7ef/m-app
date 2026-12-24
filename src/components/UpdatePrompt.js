@@ -1,7 +1,8 @@
 // On launch: compare the latest GitHub Release with this build and offer the update. Silent on any failure.
 import React, { useEffect, useState } from 'react';
-import { Modal, View, ScrollView, Linking, StyleSheet, Pressable, Platform, Dimensions } from 'react-native';
-import { Txt } from './ui';
+import { View, ScrollView, Linking, StyleSheet, Platform, Dimensions, BackHandler } from 'react-native';
+import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
+import { Txt, Btn, Glass } from './ui';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { APP_VERSION } from '../config';
 
@@ -50,29 +51,32 @@ export default function UpdatePrompt({ enabled }) {
     Linking.openURL(url).catch(() => Linking.openURL(rel.html_url).catch(() => {}));
     setRel(null);
   };
-  // Solid card (no glass effect): the glass view did not size to its content inside a modal on iOS 26, which
-  // clipped the buttons off the bottom. The notes scroll; the buttons always stay visible.
+  // While a profile picker, PIN, intro or another full-screen page is up, `enabled` is false: the found release
+  // waits here and the prompt shows once the home screen is back (never two modal layers at once).
+  if (!enabled) return null;
+  return <Card rel={rel} rtl={rtl} later={later} install={install} />;
+}
+
+// Plain overlay inside the app's root view, not a native <Modal>: on iOS a Modal that closes while another
+// full-screen page is being presented could stay mounted invisibly and swallow every touch. When the prompt is
+// dismissed this whole tree unmounts, so nothing is left behind. Liquid Glass card, backdrop dimmed 40 %.
+function Card({ rel, rtl, later, install }) {
+  useEffect(() => { const sub = BackHandler.addEventListener('hardwareBackPress', () => { later(); return true; }); return () => sub.remove(); }, []);
   return (
-    <Modal transparent animationType="fade" visible onRequestClose={later} statusBarTranslucent>
-      <View style={styles.back}>
-        <View style={styles.card}>
-          <Txt bold size={20} center style={{ color: '#fff' }}>{t('updateTitle')}</Txt>
-          <Txt center size={14} style={{ marginTop: 4, writingDirection: 'ltr', color: '#aab' }}>{rel.tag_name.replace(/^v?/, 'v')}</Txt>
-          <Txt bold size={16} style={{ marginTop: 14, color: '#fff' }}>{t('whatsNew')}</Txt>
-          <ScrollView style={{ flexShrink: 1, marginTop: 8 }} contentContainerStyle={{ paddingBottom: 4 }}>
-            <Markdown text={rel.body || ''} rtl={rtl} />
-          </ScrollView>
-          <View style={{ flexDirection: 'row', gap: 10, marginTop: 16 }}>
-            <Pressable onPress={later} style={[styles.btn, { backgroundColor: 'rgba(255,255,255,0.14)' }]}>
-              <Txt bold size={16} center style={{ color: '#fff' }}>{t('updLater')}</Txt>
-            </Pressable>
-            <Pressable onPress={install} style={[styles.btn, { backgroundColor: '#fff' }]}>
-              <Txt bold size={16} center style={{ color: '#000' }}>{t('updInstall')}</Txt>
-            </Pressable>
-          </View>
+    <Animated.View entering={FadeIn.duration(200)} exiting={FadeOut.duration(150)} style={styles.back}>
+      <Glass radius={26} style={styles.card}>
+        <Txt bold size={20} center>{t('updateTitle')}</Txt>
+        <Txt sub center size={14} style={{ marginTop: 4, writingDirection: 'ltr' }}>{rel.tag_name.replace(/^v?/, 'v')}</Txt>
+        <Txt bold size={16} style={{ marginTop: 14 }}>{t('whatsNew')}</Txt>
+        <ScrollView style={{ maxHeight: Math.min(320, Dimensions.get('window').height * 0.4), marginTop: 8 }} contentContainerStyle={{ paddingBottom: 4 }}>
+          <Markdown text={rel.body || ''} rtl={rtl} />
+        </ScrollView>
+        <View style={{ flexDirection: 'row', gap: 10, marginTop: 16 }}>
+          <Btn kind="glass" title={t('updLater')} onPress={later} style={{ flex: 1 }} />
+          <Btn kind="light" title={t('updInstall')} onPress={install} style={{ flex: 1 }} />
         </View>
-      </View>
-    </Modal>
+      </Glass>
+    </Animated.View>
   );
 }
 
@@ -99,7 +103,6 @@ function Markdown({ text }) {
 }
 
 const styles = StyleSheet.create({
-  back: { flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center', padding: 22 },
-  card: { width: '100%', maxWidth: 440, maxHeight: Dimensions.get('window').height * 0.8, padding: 20, borderRadius: 26, backgroundColor: '#1A1D2E', borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)' },
-  btn: { flex: 1, borderRadius: 14, paddingVertical: 13 },
+  back: { ...StyleSheet.absoluteFillObject, zIndex: 200, elevation: 200, backgroundColor: 'rgba(0,0,0,0.4)', alignItems: 'center', justifyContent: 'center', padding: 22 },
+  card: { width: '100%', maxWidth: 440, padding: 20 },
 });

@@ -22,7 +22,10 @@ export async function fetchLatest(ms = 10000) {
     const r = await fetch(API, { signal: ctl.signal, headers: { Accept: 'application/vnd.github+json' } });
     if (!r.ok) return null; // offline / rate limit: stay quiet
     const j = await r.json();
-    return j && !j.draft && !j.prerelease && j.tag_name ? j : null;
+    if (!j || j.draft || j.prerelease || !j.tag_name) return null;
+    // The IPA and the APK finish building at different times: only offer a release once this platform's file is up.
+    const ext = Platform.OS === 'ios' ? /\.ipa$/i : /\.apk$/i;
+    return (j.assets || []).some((a) => ext.test(a.name || '') && (!a.state || a.state === 'uploaded')) ? j : null;
   } catch { return null; } finally { clearTimeout(timer); }
 }
 

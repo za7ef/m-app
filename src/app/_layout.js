@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, ScrollView, Pressable, Share } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { APP_VERSION } from '../config';
-import { Stack, useRouter } from 'expo-router';
+import { Stack, useRouter, usePathname } from 'expo-router';
 import UpdatePrompt from '../components/UpdatePrompt';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
@@ -83,6 +83,7 @@ function Root() {
   const [, force] = useState(0);
   useEffect(() => onLang(() => force((x) => x + 1)), []);
   const router = useRouter();
+  const path = usePathname() || '/';
   useEffect(() => { SplashScreen.hideAsync().catch(() => {}); }, []);
   // Start the built-in torrent engine (DHT bootstrap) at launch, not on the first title page.
   useEffect(() => { const id = setTimeout(() => warmEngine(settings), 1500); return () => clearTimeout(id); }, [settings.torrentMode]);
@@ -93,7 +94,7 @@ function Root() {
     // First launch with cloud configured: offer sign-in once (can continue without an account).
     if (cloudEnabled && user === undefined) return; // still checking the saved session
     if (cloudEnabled && !user && !settings.accountPrompted) { const id = setTimeout(() => router.push('/account'), 300); return () => clearTimeout(id); }
-    if (!profile) { const id = setTimeout(() => router.push('/profiles'), 300); return () => clearTimeout(id); }
+    if (!profile) { router.push('/profiles'); return; } // right away: no flash of the home screen first
   }, [profile, intro, user, settings.accountPrompted]);
   const rtl = isRTL(settings.lang);
   return (
@@ -113,7 +114,8 @@ function Root() {
         <Stack.Screen name="legal/[doc]" options={{ presentation: 'modal' }} />
       </Stack>
       {intro ? <Intro onDone={() => setIntro(false)} /> : null}
-      <UpdatePrompt enabled={!intro && !E2E} />
+      {/* update prompt only on the main tabs, after a profile is chosen (never over the picker, PIN, account or player) */}
+      <UpdatePrompt enabled={!intro && !E2E && !!profile && !/^\/(profiles|profile-edit|account|player|legal)/.test(path)} />
     </View>
   );
 }
