@@ -5,7 +5,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Haptics from 'expo-haptics';
 import { setLang } from './i18n';
 import { THEMES } from './theme';
-import { DEFAULT_ADDONS, installAddon } from './addons';
+import { DEFAULT_ADDONS, ENSURE_ON, installAddon } from './addons';
 import { initDownloads, setDownloadContext } from './downloads';
 import { onUser, pullCloud, pushCloud, watchCloud, cloudEnabled } from './firebase';
 import { mergeState, toCloud, sameCloud } from './sync';
@@ -46,7 +46,7 @@ const initial = () => {
   const p = newProfile('محمد', 0);
   return {
     settings: DEFAULT_SETTINGS,
-    addons: DEFAULT_ADDONS,
+    addons: DEFAULT_ADDONS, migAddons1428: true,
     profiles: [p],
     activeProfile: null, // chosen on launch ("who's watching")
     data: { [p.id]: { list: [], progress: {} } }, // per-profile My List + progress
@@ -74,6 +74,15 @@ export function StoreProvider({ children }) {
           s = { ...s, ...p, settings: { ...DEFAULT_SETTINGS, ...(p.settings || {}) }, activeProfile: null };
           // keep core add-ons present
           for (const a of DEFAULT_ADDONS) if (a.core && !s.addons.find((x) => x.id === a.id)) s.addons.unshift(a);
+          // 1.4.28: OpenSubtitles v3 + Torrentio present and enabled, once (the user can switch them off again later)
+          if (!s.migAddons1428) {
+            for (const id of ENSURE_ON) {
+              const i = s.addons.findIndex((x) => x.id === id);
+              if (i < 0) { const d = DEFAULT_ADDONS.find((x) => x.id === id); if (d) s.addons = [...s.addons, d]; }
+              else if (s.addons[i].disabled) s.addons = s.addons.map((x, j) => (j === i ? { ...x, disabled: false } : x));
+            }
+            s.migAddons1428 = true;
+          }
         }
       } catch {}
       try { const tok = await SecureStore.getItemAsync(TOKEN_KEY); if (tok) s.settings = { ...s.settings, debridToken: tok }; } catch {}

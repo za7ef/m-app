@@ -7,6 +7,7 @@ import { isTorrentStream, normalizeTorrent } from './torrent';
 const CINEMETA = 'https://v3-cinemeta.strem.io/manifest.json';
 const WATCHHUB = 'https://watchhub.strem.io/manifest.json';
 const OPENSUBS = 'https://opensubtitles-v3.strem.io/manifest.json';
+const TORRENTIO = 'https://torrentio.strem.fun/manifest.json';
 export const OPEN_MOVIES_URL = 'builtin://open-movies';
 
 const OPEN_MOVIES = [
@@ -58,7 +59,15 @@ export const DEFAULT_ADDONS = [
     manifest: { id: 'org.stremio.opensubtitlesv3', name: 'OpenSubtitles v3', version: '1', description: 'Subtitles',
       resources: ['subtitles'], types: ['movie', 'series'], idPrefixes: ['tt'], catalogs: [] },
   },
+  {
+    transportUrl: TORRENTIO, id: 'com.stremio.torrentio.addon',
+    manifest: { id: 'com.stremio.torrentio.addon', name: 'Torrentio', version: '0.0.15', description: 'Torrent streams',
+      resources: [{ name: 'stream', types: ['movie', 'series', 'anime'], idPrefixes: ['tt', 'kitsu'] }],
+      types: ['movie', 'series', 'anime', 'other'], catalogs: [] },
+  },
 ];
+// Keyless add-ons every install must have switched on (added and enabled once for existing users too).
+export const ENSURE_ON = ['org.stremio.opensubtitlesv3', 'com.stremio.torrentio.addon'];
 
 export const SUGGESTED = [
   { url: WATCHHUB, name: 'WatchHub', desc: 'Official services (where to watch)' },

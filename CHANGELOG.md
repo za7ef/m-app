@@ -4,6 +4,7 @@
 
 - المشغّل: إزالة الإغلاق بالسحب للأسفل (الشريط العلوي وVidAPI) وبالسحب من الحافة، وgestureEnabled=false لشاشة المشغّل؛ زر الرجوع في Android باقٍ.
 - UpdatePrompt: نقل useState(dl) فوق `if (!rel) return null` (انهيار hooks منذ 17b93e8).
+- الإضافات: Torrentio ضمن DEFAULT_ADDONS، وترحيل لمرة واحدة (migAddons1428) يضيف ويفعّل OpenSubtitles v3 وTorrentio.
 
 ## 1.4.27 — 2026-12-25
 
