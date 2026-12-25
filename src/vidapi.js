@@ -110,7 +110,7 @@ export const HIDE_NATIVE_CUES_JS = `(function(){
   // matched in 1.4.23) and the bar is found by shape: a range input / progress / seek / controls element.
   var CAP = '.plyr__captions,.jw-captions,.vjs-text-track-display,.art-subtitle,.vds-captions,[data-media-captions],[class*="subtitle-text"],[class*="caption-text"],[class*="captions-display"]';
   var BAR = 'input[type=range],[class*="progress"],[class*="seek"],[class*="timeline"],[class*="scrubber"],[class*="control-bar"],[class*="controls"]';
-  var lastAct = 0, told = false, applied = null, pend = null, pendAt = 0, appliedOff = null, rule = null;
+  var lastAct = 0, told = false, applied = null, pend = null, pendAt = 0, rule = null;
   function seen(el){
     for (var n = el; n && n !== document.documentElement; n = n.parentElement) {
       var cs = getComputedStyle(n);
@@ -134,19 +134,32 @@ export const HIDE_NATIVE_CUES_JS = `(function(){
     var p = c.offsetParent; if (!p) return null;
     return p.getBoundingClientRect().top + c.offsetTop + c.offsetHeight;
   }
-  // One stylesheet rule moves every caption box (new cue elements included); no inline styles, so the
-  // MutationObserver below doesn't see our own changes.
-  function setOff(o){
-    if (appliedOff === o) return; appliedOff = o;
+  // Two fixed stylesheet rules, one per bar state, switched by a class on <html>. Every caption box (new cue
+  // elements included) inherits the current one, so a new subtitle line never moves; only a bar show/hide does.
+  var rules = null;
+  function setRules(oShown, oHidden){
+    var key = oShown + '|' + oHidden; if (rules === key) return; rules = key;
     try {
       if (!rule) { rule = document.createElement('style'); rule.id = '__sahraCapPos'; (document.head || document.documentElement).appendChild(rule); }
-      rule.textContent = CAP.split(',').map(function(x){ return x + '{transform:translateY(' + o + 'px)!important;transition:none!important;animation:none!important}'; }).join('');
+      var sel = CAP.split(',');
+      var mk = function(pre, o){ return sel.map(function(x){ return pre + ' ' + x; }).join(',') + '{transform:translateY(' + o + 'px)!important;transition:none!important;animation:none!important}'; };
+      rule.textContent = mk('html.sahra-bar', oShown) + mk('html:not(.sahra-bar)', oHidden);
     } catch (e) {}
+  }
+  var base = null, barY = null;
+  function measure(caps, b){
+    // the caption area's untransformed bottom, measured once (and again on rotation / when no value yet)
+    if (base == null) for (var i = 0; i < caps.length; i++) { var lb = layoutBottom(caps[i]); if (lb != null && (base == null || lb > base)) base = lb; }
+    if (b && seen(b.el)) barY = b.r.top;
+    if (base == null) return;
+    setRules(Math.round((barY != null ? barY - 10 : innerHeight - 110) - base), Math.round(innerHeight - 14 - base));
   }
   function place(force){
     var caps = document.querySelectorAll(CAP); if (!caps.length) return;
     var b = barTop(), shown = !!(b && seen(b.el));
     if (!b && Date.now() - lastAct < 3000) shown = true; // fallback: recent touch = controls up
+    if (rules == null) { applied = shown; document.documentElement.classList.toggle('sahra-bar', shown); } // first run: no flash
+    if (rules == null || force) measure(caps, b);
     // hysteresis: the bar state must hold for 150 ms before captions move
     if (!force) {
       if (shown === applied) { pend = null; return; }
@@ -154,11 +167,8 @@ export const HIDE_NATIVE_CUES_JS = `(function(){
       if (Date.now() - pendAt < 150) return;
     }
     applied = shown; pend = null;
-    var base = null;
-    for (var i = 0; i < caps.length; i++) { var lb = layoutBottom(caps[i]); if (lb != null && (base == null || lb > base)) base = lb; }
-    if (base == null) return;
-    var target = shown ? (b ? b.r.top - 10 : innerHeight - 110) : innerHeight - 14;
-    setOff(Math.round(target - base));
+    if (shown && barY == null) measure(caps, b); // first time the bar is seen: learn where it sits
+    document.documentElement.classList.toggle('sahra-bar', shown);
     if (!told) { told = true; try {
       var cn = function(el){ return el ? (el.tagName.toLowerCase() + '.' + String(el.className || '').split(' ').slice(0, 3).join('.')) : '-'; };
       sig2({ k: 'dbg', cap: cn(caps[0]), bar: b ? cn(b.el) : '-' });
@@ -174,7 +184,7 @@ export const HIDE_NATIVE_CUES_JS = `(function(){
   window.addEventListener('touchstart', act, { passive: true, capture: true });
   window.addEventListener('mousemove', act, { passive: true, capture: true });
   var q = false; function soon(){ if (q) return; q = true; setTimeout(function(){ q = false; place(); }, 60); }
-  window.addEventListener('resize', function(){ setTimeout(function(){ place(true); }, 300); });
+  window.addEventListener('resize', function(){ setTimeout(function(){ base = null; barY = null; rules = null; place(true); }, 300); });
   try { new MutationObserver(soon).observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style', 'data-controls', 'hidden'], subtree: true }); } catch (e) {}
   setInterval(function(){ place(); }, 250);
 })(); true;`;
