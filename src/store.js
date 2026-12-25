@@ -5,7 +5,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Haptics from 'expo-haptics';
 import { setLang } from './i18n';
 import { THEMES } from './theme';
-import { DEFAULT_ADDONS, ENSURE_ON, installAddon } from './addons';
+import { DEFAULT_ADDONS, ENSURE_ON, KEYED, setKeyedKey, installAddon } from './addons';
 import { initDownloads, setDownloadContext } from './downloads';
 import { onUser, pullCloud, pushCloud, watchCloud, cloudEnabled } from './firebase';
 import { mergeState, toCloud, sameCloud } from './sync';
@@ -85,6 +85,9 @@ export function StoreProvider({ children }) {
           }
         }
       } catch {}
+      for (const k of Object.keys(KEYED)) { // user's own SubDL / SubSource keys: device-only
+        try { const v = await SecureStore.getItemAsync('keyed_' + k); setKeyedKey(k, v || ''); } catch {}
+      }
       try { const tok = await SecureStore.getItemAsync(TOKEN_KEY); if (tok) s.settings = { ...s.settings, debridToken: tok }; } catch {}
       try { const gk = await SecureStore.getItemAsync(GEMINI_KEY); if (gk) s.settings = { ...s.settings, geminiKey: gk }; lastGem.current = gk || ''; } catch { lastGem.current = ''; }
       s = { ...s, profiles: hashProfiles(s.profiles) }; // old installs kept PINs in plain text
@@ -279,6 +282,7 @@ export function StoreProvider({ children }) {
       // add-ons
       addAddon: (a) => upd((p) => ({ ...p, addons: [...p.addons.filter((x) => x.transportUrl !== a.transportUrl), a] })),
       removeAddon: (url) => upd((p) => ({ ...p, addons: p.addons.filter((x) => x.transportUrl !== url || x.core) })),
+      setAddonOn: (url, on) => upd((p) => ({ ...p, addons: p.addons.map((x) => (x.transportUrl === url ? { ...x, disabled: !on } : x)) })),
       toggleAddon: (url) => upd((p) => ({ ...p, addons: p.addons.map((x) => (x.transportUrl === url ? { ...x, disabled: !x.disabled } : x)) })),
     };
   }, [state, user, syncState]);

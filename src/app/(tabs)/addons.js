@@ -1,20 +1,68 @@
 import React, { useState } from 'react';
-import { View, ScrollView, TextInput, Alert, ActivityIndicator } from 'react-native';
+import { View, ScrollView, TextInput, Alert, ActivityIndicator, Modal, Pressable, Linking, KeyboardAvoidingView, Platform } from 'react-native';
+import * as SecureStore from 'expo-secure-store';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { useStore, useTheme } from '../../store';
 import { Txt, Row, Glass, Btn, Section, Item, Toggle } from '../../components/ui';
-import { installAddon, SUGGESTED, normalizeUrl } from '../../addons';
+import { installAddon, SUGGESTED, normalizeUrl, KEYED, setKeyedKey, hasKeyedKey, validateKeyed } from '../../addons';
 import { torrentReady } from '../../torrent';
 import { t, isRTL } from '../../i18n';
+
+// Sheet for SubDL / SubSource: the user's own free API key, checked before the add-on is switched on.
+function KeySheet({ k, onClose, onSaved, onRemoved }) {
+  const th = useTheme();
+  const c = KEYED[k];
+  const [key, setKey] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const had = hasKeyedKey(k);
+  const save = async () => {
+    setErr(''); setBusy(true);
+    const ok = await validateKeyed(k, key);
+    if (!ok) { setBusy(false); setErr(t('keyInvalid')); return; }
+    try { await SecureStore.setItemAsync('keyed_' + k, key.trim()); } catch {}
+    setKeyedKey(k, key.trim());
+    setBusy(false); onSaved();
+  };
+  const remove = async () => {
+    try { await SecureStore.deleteItemAsync('keyed_' + k); } catch {}
+    setKeyedKey(k, ''); onRemoved();
+  };
+  return (
+    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, justifyContent: 'flex-end' }}>
+        <Pressable style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, backgroundColor: 'rgba(0,0,0,0.5)' }} onPress={onClose} />
+        <View style={{ backgroundColor: th.bg2 || th.card || '#1c1c1e', borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 18, paddingBottom: 34 }}>
+          <Txt bold size={18} style={{ marginBottom: 6 }}>{c.name}</Txt>
+          <Txt dim size={13} style={{ lineHeight: 19, marginBottom: 12 }}>{t('keyNeeded')}</Txt>
+          <TextInput value={key} onChangeText={(v) => { setKey(v); setErr(''); }} placeholder={had ? t('keyReplacePh') : t('keyPh')} placeholderTextColor={th.dim}
+            autoCapitalize="none" autoCorrect={false} secureTextEntry
+            style={{ color: th.text, fontSize: 15, padding: 12, borderRadius: 12, backgroundColor: 'rgba(127,127,127,0.15)', textAlign: 'left', writingDirection: 'ltr' }} />
+          {err ? <Txt size={13} style={{ color: '#FF453A', marginTop: 8 }}>{err}</Txt> : null}
+          <Pressable onPress={() => Linking.openURL(c.getKey)} style={{ paddingVertical: 12 }}>
+            <Txt size={14} style={{ color: th.accent }}>{t('keyGet')}</Txt>
+          </Pressable>
+          <Row gap={10}>
+            <Btn title={busy ? t('keyChecking') : t('saveKey')} onPress={save} disabled={busy || !key.trim()} style={{ flex: 1 }} />
+            <Btn title={t('cancel')} onPress={onClose} disabled={busy} style={{ flex: 1 }} />
+          </Row>
+          {had ? <Pressable onPress={remove} style={{ paddingTop: 14, alignItems: 'center' }}><Txt size={14} style={{ color: '#FF453A' }}>{t('keyRemove')}</Txt></Pressable> : null}
+          {busy ? <ActivityIndicator style={{ marginTop: 10 }} /> : null}
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+}
 
 const resNames = (m) => (m.resources || []).map((r) => (typeof r === 'string' ? r : r.name));
 
 export default function Addons() {
   const th = useTheme();
   const insets = useSafeAreaInsets();
-  const { addons, addAddon, removeAddon, toggleAddon, settings } = useStore();
+  const { addons, addAddon, removeAddon, toggleAddon, setAddonOn, settings } = useStore();
+  const [keyFor, setKeyFor] = useState(null); // 'subdl' | 'subsource' while the key sheet is open
   const [url, setUrl] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -51,9 +99,13 @@ export default function Addons() {
         {addons.map((a, i) => (
           <Item key={a.transportUrl} last={i === addons.length - 1}
             label={a.manifest.name}
-            hint={`${resNames(a.manifest).join(' · ')}${a.core ? ' · ' + t('core') : ''}${isHttp(a.transportUrl) ? ' · ⚠️ ' + t('httpBadge') : ''}`}
+            hint={`${resNames(a.manifest).join(' · ')}${a.keyed ? ' · ' + (hasKeyedKey(a.keyed) ? t('keySaved') : t('keyMissing')) : a.core ? ' · ' + t('core') : ''}${isHttp(a.transportUrl) ? ' · ⚠️ ' + t('httpBadge') : ''}`}
             right={<Row gap={10}>
-              <Toggle value={!a.disabled} onChange={() => toggleAddon(a.transportUrl)} />
+              {a.keyed && hasKeyedKey(a.keyed) ? <Ionicons name="key-outline" size={20} color={th.dim} onPress={() => setKeyFor(a.keyed)} /> : null}
+              <Toggle value={!a.disabled && (!a.keyed || hasKeyedKey(a.keyed))} onChange={() => {
+                if (a.keyed && (a.disabled || !hasKeyedKey(a.keyed)) && !hasKeyedKey(a.keyed)) { setKeyFor(a.keyed); return; }
+                toggleAddon(a.transportUrl);
+              }} />
               {!a.core ? <Ionicons name="trash-outline" size={20} color="#FF453A" onPress={() => Alert.alert(a.manifest.name, t('uninstallQ'), [
                 { text: t('cancel'), style: 'cancel' }, { text: t('uninstall'), style: 'destructive', onPress: () => removeAddon(a.transportUrl) }])} /> : null}
             </Row>} />
@@ -69,6 +121,9 @@ export default function Addons() {
           );
         })}
       </Section>
+      {keyFor ? <KeySheet k={keyFor} onClose={() => setKeyFor(null)}
+        onSaved={() => { setAddonOn('keyed://' + keyFor, true); setKeyFor(null); }}
+        onRemoved={() => { setAddonOn('keyed://' + keyFor, false); setKeyFor(null); }} /> : null}
     </ScrollView>
   );
 }

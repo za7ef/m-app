@@ -26,6 +26,47 @@ const OPEN_MOVIES = [
 ];
 const OPEN_BASE = 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/';
 
+// Subtitle add-ons that need the user's own free API key. The key never leaves the device: the add-on is stored
+// as keyed://<name> (synced/saved without the key) and the real configured URL is built at runtime from the key in
+// SecureStore. URL format copied from their /configure pages: base64url("<key>/<langs>/hiInclude/[type:0/]").
+export const KEYED = {
+  subdl: { host: 'https://subdl.strem.top', langs: 'AR,EN', tail: 'hiInclude/', getKey: 'https://subdl.com/panel/api',
+    id: 'community.subdl.subtitles', name: 'SubDL Subtitles', version: '1.2.2' },
+  subsource: { host: 'https://subsource.strem.top', langs: 'arabic,english', tail: 'hiInclude/type:0/', getKey: 'https://subsource.net/dashboard/profile',
+    id: 'community.subsource.subtitles', name: 'SubSource Subtitles', version: '1.4.2' },
+};
+function keyedDefault(k) {
+  const c = KEYED[k];
+  return { transportUrl: 'keyed://' + k, keyed: k, core: true, disabled: true, id: c.id,
+    manifest: { id: c.id, name: c.name, version: c.version, description: 'Subtitles (API key)',
+      resources: ['subtitles'], types: ['movie', 'series', 'anime'], idPrefixes: ['tt', 'kitsu'], catalogs: [] } };
+}
+const keyedBase = {}; // name -> configured base URL (set from SecureStore at start / on save)
+const b64url = (x) => {
+  const b = typeof btoa === 'function' ? btoa(x) : global.Buffer.from(x, 'utf8').toString('base64');
+  return b.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+};
+export function keyedUrl(k, key) { const c = KEYED[k]; return `${c.host}/${b64url(`${key.trim()}/${c.langs}/${c.tail}`)}`; }
+export function setKeyedKey(k, key) { if (key) keyedBase[k] = keyedUrl(k, key); else delete keyedBase[k]; }
+export const hasKeyedKey = (k) => !!keyedBase[k];
+// Checks the key the same way their configure pages do, then that the configured manifest loads.
+export async function validateKeyed(k, key) {
+  const v = (key || '').trim(); if (!v || /[\s/]/.test(v)) return false;
+  try {
+    if (k === 'subdl') {
+      const r = await fetch(`https://api.subdl.com/api/v1/subtitles?api_key=${encodeURIComponent(v)}&film_name=Inception`);
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || j.status === false) return false;
+    } else {
+      const r = await fetch('https://subsource.strem.top/api/validate-api-key', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ apiKey: v }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || j.valid !== true) return false;
+    }
+    const m = await getJSON(keyedUrl(k, v) + '/manifest.json', 12000);
+    return !!(m && m.id);
+  } catch { return false; }
+}
+
 export const DEFAULT_ADDONS = [
   {
     transportUrl: CINEMETA, core: true, id: 'com.linvo.cinemeta',
@@ -65,6 +106,8 @@ export const DEFAULT_ADDONS = [
       resources: [{ name: 'stream', types: ['movie', 'series', 'anime'], idPrefixes: ['tt', 'kitsu'] }],
       types: ['movie', 'series', 'anime', 'other'], catalogs: [] },
   },
+  keyedDefault('subdl'),
+  keyedDefault('subsource'),
 ];
 // Keyless add-ons every install must have switched on (added and enabled once for existing users too).
 export const ENSURE_ON = ['org.stremio.opensubtitlesv3', 'com.stremio.torrentio.addon'];
@@ -81,7 +124,7 @@ export function normalizeUrl(u) {
   if (!/manifest\.json(\?.*)?$/.test(s)) s = s.replace(/\/+$/, '') + '/manifest.json';
   return s;
 }
-const base = (transportUrl) => transportUrl.replace(/\/manifest\.json(\?.*)?$/, '');
+const base = (transportUrl) => (/^keyed:\/\//.test(transportUrl) ? keyedBase[transportUrl.slice(8)] || '' : transportUrl.replace(/\/manifest\.json(\?.*)?$/, ''));
 
 async function getJSON(url, ms = 12000) {
   const ctl = new AbortController();
@@ -121,7 +164,7 @@ function supports(addon, resource, type, id) {
   if (id && prefixes && prefixes.length && !prefixes.some((p) => id.startsWith(p))) return false;
   return true;
 }
-const active = (addons) => addons.filter((a) => !a.disabled);
+const active = (addons) => addons.filter((a) => !a.disabled && (!a.keyed || keyedBase[a.keyed]));
 
 export function catalogsOf(addons) {
   const out = [];
