@@ -121,7 +121,7 @@ export function SourcePicker({ visible, type, videoId, addons, title, current, o
     if (!visible) return;
     const ctl = new AbortController();
     setS(null);
-    getStreams(type, videoId, addons, { signal: ctl.signal, onUpdate: (p) => setS({ ...p, loading: true }) })
+    getStreams(type, videoId, addons, { signal: ctl.signal, wait: 'all', onUpdate: (p) => setS({ ...p, loading: true }) })
       .then((r) => setS({ ...r, loading: false })).catch(() => setS((p) => ({ ...(p || {}), loading: false })));
     return () => ctl.abort();
   }, [visible, videoId]);
@@ -168,7 +168,7 @@ export function SeasonSheet({ visible, onClose, meta, type, addons, seasons, ini
       if (!id) return;
       reqs.current[id] = true;
       setSrcs((p) => ({ ...p, [id]: { loading: true, list: [] } }));
-      getStreams(type, id, addons).then((r) => {
+      getStreams(type, id, addons, { wait: 'all' }).then((r) => {
         const list = downloadable(r);
         setSrcs((p) => ({ ...p, [id]: { loading: false, list, pick: autoPick(list, q) } }));
       }).catch(() => setSrcs((p) => ({ ...p, [id]: { loading: false, list: [] } }))).finally(() => { delete reqs.current[id]; next(); });
