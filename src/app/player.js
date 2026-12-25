@@ -83,6 +83,7 @@ export default function Player() {
   const landscape = winW > winH;
   // declared before anything assigns them (they used to be declared further down, so every render crashed)
   const showBackRef = useRef(null);
+  const vaDbg = useRef(null); // which caption / control-bar elements the subtitle script matched (long-press rotate shows it)
   const toggleRotateRef = useRef(null);
   // Visibility lives in a ref + shared value only: no React state, so showing/fading the buttons never re-renders
   // the screen or changes native views over the WebView (that closed their caption language picker after ~2 s).
@@ -137,6 +138,7 @@ export default function Player() {
   }, [s.embedUrl]);
   const onEmbedMessage = useCallback((ev) => {
     const m = parseVidApiMsg(ev?.nativeEvent?.data);
+    if (m?.dbg) { vaDbg.current = m.dbg; return; }
     if (m?.gesture === 'touch') { showBackRef.current?.(); return; }
     if (m?.gesture === 'swipeDown') { router.back(); return; }
     if (m?.gesture === 'rotate') { toggleRotateRef.current?.(true); return; }
@@ -574,7 +576,7 @@ export default function Player() {
           </Pressable>
         </Animated.View>
         <Animated.View style={[{ position: 'absolute', zIndex: 50, elevation: 50, top: (landscape ? Math.max(insets.top, 8) : insets.top) + 60, right: Math.max(insets.right, 8) + 6 }, backSt]}>
-          <Pressable onPress={whenShown(() => toggleRotate(false))} hitSlop={10} style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' }}>
+          <Pressable onPress={whenShown(() => toggleRotate(false))} onLongPress={() => Alert.alert('VidAPI', vaDbg.current ? `captions: ${vaDbg.current.cap}\nbar: ${vaDbg.current.bar}` : 'no match yet')} hitSlop={10} style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' }}>
             <Ionicons name={landscape ? 'contract-outline' : 'expand-outline'} size={20} color="#fff" />
           </Pressable>
         </Animated.View>

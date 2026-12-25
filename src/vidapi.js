@@ -35,6 +35,7 @@ export const VIDAPI_BRIDGE_JS = `(function(){
   window.addEventListener('message', function(e){
     var d = e.data;
     if (typeof d === 'string') { try { d = JSON.parse(d); } catch (x) { return; } }
+    if (d && d.__sahraObj && d.__sahraObj.k === 'dbg') { send(d.__sahraObj); return; }
     if (d && (d.__sahra === 'touch' || d.__sahra === 'swipeDown' || d.__sahra === 'rotate')) { send({ k: d.__sahra }); return; }
     if (!d || typeof d !== 'object' || d.type !== 'PLAYER_EVENT' || !d.data) return;
     send({ k: 'ev', s: d.data.player_status, t: d.data.player_progress, d: d.data.player_duration });
@@ -49,6 +50,7 @@ export const VIDAPI_BRIDGE_JS = `(function(){
 export function parseVidApiMsg(raw) {
   let m; try { m = JSON.parse(raw); } catch { return null; }
   if (m && (m.k === 'touch' || m.k === 'swipeDown' || m.k === 'rotate')) return { gesture: m.k };
+  if (m && m.k === 'dbg') return { dbg: { cap: String(m.cap || '').slice(0, 120), bar: String(m.bar || '').slice(0, 120) } };
   if (!m || (m.k !== 'ev' && m.k !== 'v')) return null;
   const pos = Number(m.t), dur = Number(m.d);
   if (!Number.isFinite(pos) || pos < 0) return null;
@@ -66,12 +68,7 @@ export const HIDE_NATIVE_CUES_JS = `(function(){
   try {
     var st = document.createElement('style'); st.id = '__sahraCues';
     st.textContent = 'video::cue{opacity:0!important;color:transparent!important;background:transparent!important;text-shadow:none!important}'
-      + 'video::-webkit-media-text-track-container{display:none!important}'
-      // portrait: lift the player's own caption layer above its control bar (common player class names; unverified
-      // which one their player uses, since the live player sits behind a captcha)
-      + '@media (orientation: portrait){.plyr__captions,.jw-captions,.vjs-text-track-display,.art-subtitle,.vds-captions,[data-media-captions],[class*="subtitle-text"],[class*="caption-text"],[class*="captions-display"]{transform:translateY(-56px)!important}}'
-      // landscape: their captions sit around 75 % of the height; move them down toward the bottom edge
-      + '@media (orientation: landscape){.plyr__captions,.jw-captions,.vjs-text-track-display,.art-subtitle,.vds-captions,[data-media-captions],[class*="subtitle-text"],[class*="caption-text"],[class*="captions-display"]{transform:translateY(14vh)!important}}';
+      + 'video::-webkit-media-text-track-container{display:none!important}';
     (document.head || document.documentElement).appendChild(st);
   } catch (e) {}
   function sig(k){
@@ -107,4 +104,60 @@ export const HIDE_NATIVE_CUES_JS = `(function(){
   document.addEventListener('fullscreenchange', fsChange, true);
   document.addEventListener('webkitfullscreenchange', fsChange, true);
   window.addEventListener('pointerdown', function(e){ if (e.pointerType !== 'touch' && Date.now() - lastTouch > 400) { lastTouch = Date.now(); sig('touch'); } }, opt);
+
+  // Subtitles follow their control bar: bar visible -> captions sit just above the seek bar; bar hidden -> near the
+  // bottom edge. Their class names are unknown, so captions come from a list of common player selectors (one of them
+  // matched in 1.4.23) and the bar is found by shape: a range input / progress / seek / controls element.
+  var CAP = '.plyr__captions,.jw-captions,.vjs-text-track-display,.art-subtitle,.vds-captions,[data-media-captions],[class*="subtitle-text"],[class*="caption-text"],[class*="captions-display"]';
+  var BAR = 'input[type=range],[class*="progress"],[class*="seek"],[class*="timeline"],[class*="scrubber"],[class*="control-bar"],[class*="controls"]';
+  var off = 0, lastAct = 0, told = false;
+  function seen(el){
+    for (var n = el; n && n !== document.documentElement; n = n.parentElement) {
+      var cs = getComputedStyle(n);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) < 0.05) return false;
+    }
+    var r = el.getBoundingClientRect();
+    return r.width > 40 && r.bottom > 0 && r.top < innerHeight;
+  }
+  function barTop(){
+    var best = null, list = document.querySelectorAll(BAR);
+    for (var i = 0; i < list.length; i++) {
+      var el = list[i], r = el.getBoundingClientRect();
+      if (r.width < innerWidth * 0.3 || r.top < innerHeight * 0.45) continue; // only wide bars in the lower part
+      if (!best || r.top < best.r.top) best = { el: el, r: r };
+    }
+    return best;
+  }
+  function place(){
+    var caps = document.querySelectorAll(CAP); if (!caps.length) return;
+    var b = barTop(), shown = b && seen(b.el);
+    if (!b && Date.now() - lastAct < 3000) shown = true; // fallback: recent touch = controls up
+    var target = shown ? (b ? b.r.top - 10 : innerHeight - 110) : innerHeight - 14;
+    for (var i = 0; i < caps.length; i++) {
+      var c = caps[i], r = c.getBoundingClientRect();
+      var cur = c.__sahraOff || 0, base = r.bottom - cur;
+      if (r.height === 0 && !c.textContent) continue;
+      var o = Math.round(target - base);
+      if (Math.abs(o - cur) < 2) continue;
+      c.__sahraOff = o;
+      c.style.setProperty('transition', 'transform .25s ease', 'important');
+      c.style.setProperty('transform', 'translateY(' + o + 'px)', 'important');
+    }
+    if (!told) { told = true; try {
+      var cn = function(el){ return el ? (el.tagName.toLowerCase() + '.' + String(el.className || '').split(' ').slice(0, 3).join('.')) : '-'; };
+      sig2({ k: 'dbg', cap: cn(caps[0]), bar: b ? cn(b.el) : '-' });
+    } catch (e) {} }
+  }
+  function sig2(o){
+    try {
+      if (window === window.top) { window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify(o)); }
+      else { window.top.postMessage({ __sahraObj: o }, '*'); }
+    } catch (e) {}
+  }
+  function act(){ lastAct = Date.now(); setTimeout(place, 30); }
+  window.addEventListener('touchstart', act, { passive: true, capture: true });
+  window.addEventListener('mousemove', act, { passive: true, capture: true });
+  var q = false; function soon(){ if (q) return; q = true; setTimeout(function(){ q = false; place(); }, 60); }
+  try { new MutationObserver(soon).observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style', 'data-controls', 'hidden'], subtree: true }); } catch (e) {}
+  setInterval(place, 250);
 })(); true;`;
