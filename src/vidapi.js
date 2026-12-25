@@ -110,7 +110,7 @@ export const HIDE_NATIVE_CUES_JS = `(function(){
   // matched in 1.4.23) and the bar is found by shape: a range input / progress / seek / controls element.
   var CAP = '.plyr__captions,.jw-captions,.vjs-text-track-display,.art-subtitle,.vds-captions,[data-media-captions],[class*="subtitle-text"],[class*="caption-text"],[class*="captions-display"]';
   var BAR = 'input[type=range],[class*="progress"],[class*="seek"],[class*="timeline"],[class*="scrubber"],[class*="control-bar"],[class*="controls"]';
-  var off = 0, lastAct = 0, told = false;
+  var lastAct = 0, told = false, applied = null, pend = null, pendAt = 0, appliedOff = null, rule = null;
   function seen(el){
     for (var n = el; n && n !== document.documentElement; n = n.parentElement) {
       var cs = getComputedStyle(n);
@@ -128,21 +128,37 @@ export const HIDE_NATIVE_CUES_JS = `(function(){
     }
     return best;
   }
-  function place(){
+  // Untransformed bottom of a caption box: offsetTop/offsetHeight ignore CSS transforms, so our own translateY
+  // (or a transition in flight) never feeds back into the measurement.
+  function layoutBottom(c){
+    var p = c.offsetParent; if (!p) return null;
+    return p.getBoundingClientRect().top + c.offsetTop + c.offsetHeight;
+  }
+  // One stylesheet rule moves every caption box (new cue elements included); no inline styles, so the
+  // MutationObserver below doesn't see our own changes.
+  function setOff(o){
+    if (appliedOff === o) return; appliedOff = o;
+    try {
+      if (!rule) { rule = document.createElement('style'); rule.id = '__sahraCapPos'; (document.head || document.documentElement).appendChild(rule); }
+      rule.textContent = CAP.split(',').map(function(x){ return x + '{transform:translateY(' + o + 'px)!important;transition:transform .25s ease!important}'; }).join('');
+    } catch (e) {}
+  }
+  function place(force){
     var caps = document.querySelectorAll(CAP); if (!caps.length) return;
-    var b = barTop(), shown = b && seen(b.el);
+    var b = barTop(), shown = !!(b && seen(b.el));
     if (!b && Date.now() - lastAct < 3000) shown = true; // fallback: recent touch = controls up
-    var target = shown ? (b ? b.r.top - 10 : innerHeight - 110) : innerHeight - 14;
-    for (var i = 0; i < caps.length; i++) {
-      var c = caps[i], r = c.getBoundingClientRect();
-      var cur = c.__sahraOff || 0, base = r.bottom - cur;
-      if (r.height === 0 && !c.textContent) continue;
-      var o = Math.round(target - base);
-      if (Math.abs(o - cur) < 2) continue;
-      c.__sahraOff = o;
-      c.style.setProperty('transition', 'transform .25s ease', 'important');
-      c.style.setProperty('transform', 'translateY(' + o + 'px)', 'important');
+    // hysteresis: the bar state must hold for 150 ms before captions move
+    if (!force) {
+      if (shown === applied) { pend = null; return; }
+      if (pend !== shown) { pend = shown; pendAt = Date.now(); setTimeout(place, 160); return; }
+      if (Date.now() - pendAt < 150) return;
     }
+    applied = shown; pend = null;
+    var base = null;
+    for (var i = 0; i < caps.length; i++) { var lb = layoutBottom(caps[i]); if (lb != null && (base == null || lb > base)) base = lb; }
+    if (base == null) return;
+    var target = shown ? (b ? b.r.top - 10 : innerHeight - 110) : innerHeight - 14;
+    setOff(Math.round(target - base));
     if (!told) { told = true; try {
       var cn = function(el){ return el ? (el.tagName.toLowerCase() + '.' + String(el.className || '').split(' ').slice(0, 3).join('.')) : '-'; };
       sig2({ k: 'dbg', cap: cn(caps[0]), bar: b ? cn(b.el) : '-' });
@@ -154,10 +170,11 @@ export const HIDE_NATIVE_CUES_JS = `(function(){
       else { window.top.postMessage({ __sahraObj: o }, '*'); }
     } catch (e) {}
   }
-  function act(){ lastAct = Date.now(); setTimeout(place, 30); }
+  function act(){ lastAct = Date.now(); setTimeout(function(){ place(); }, 30); }
   window.addEventListener('touchstart', act, { passive: true, capture: true });
   window.addEventListener('mousemove', act, { passive: true, capture: true });
   var q = false; function soon(){ if (q) return; q = true; setTimeout(function(){ q = false; place(); }, 60); }
+  window.addEventListener('resize', function(){ setTimeout(function(){ place(true); }, 300); });
   try { new MutationObserver(soon).observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style', 'data-controls', 'hidden'], subtree: true }); } catch (e) {}
-  setInterval(place, 250);
+  setInterval(function(){ place(); }, 250);
 })(); true;`;

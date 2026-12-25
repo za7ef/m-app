@@ -23,8 +23,6 @@ import { localizeMeta, localizeEpisodes, translate } from '../../../localize';
 import { DlButton, SourcePicker, SeasonSheet, startDownload, pct } from '../../../components/Downloads';
 import { useDownloads, offlineSession } from '../../../downloads';
 import { buildVidApiEmbedUrl } from '../../../vidapi';
-import { tmdbIdOf } from '../../../tmdb';
-import { takeAddonRequest } from '../../../fallback';
 
 const FILL = { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 };
 
@@ -92,15 +90,6 @@ function TitleInner() {
   const y = useSharedValue(0);
   const [focused, setFocused] = useState(true);
   useFocusEffect(React.useCallback(() => { setFocused(true); return () => setFocused(false); }, []));
-  const openRef = useRef(null);
-  const videosRef = useRef([]);
-  useFocusEffect(React.useCallback(() => {
-    const req = takeAddonRequest();
-    if (req && openRef.current) {
-      const v = (videosRef.current || []).find((e) => e.id === req.videoId) || null;
-      setTimeout(() => openRef.current && openRef.current(v, false, true), 350);
-    }
-  }, []));
   const [trailerOn, setTrailerOn] = useState(false);
   const trailerMuted = !!settings.trailerMuted; // remembered across titles and launches
   const setTrailerMuted = (f) => store.setSetting('trailerMuted', typeof f === 'function' ? f(trailerMuted) : f);
@@ -179,32 +168,14 @@ function TitleInner() {
   // One request at a time: a newer tap cancels the older one so a late empty answer can't overwrite good results.
   const reqRef = useRef(0);
   const streamAbort = useRef(null);
-  const openSources = async (video, auto, skipVidApi) => {
+  const openSources = async (video, auto) => {
     const vid = video ? video.id : metaId;
     if (dls[vid]?.status === 'done' && await playOffline(video)) return; // downloaded: play from the device
 
     // Playback mode "VidAPI" (a choice in the torrent playback setting) opens the embed immediately:
     // do not fetch add-on streams or show the source/server picker in this mode.
-    if (settings.torrentMode === 'vidapi' && !skipVidApi) {
-      const imdbId = String(meta?.imdb_id || meta?.imdbId || meta?.id || metaId).split(':')[0];
-      // VidAPI takes an IMDb or a TMDB id. Check which one it actually has (a missing title answers 404
-      // "Media not found"); if neither, fall back to the add-on sources instead of showing the error screen.
-      const vargs = { type, season: video?.season, episode: video?.episode || video?.number, lang: settings.subLang };
-      const has = async (id) => {
-        const u = id && buildVidApiEmbedUrl({ ...vargs, id });
-        if (!u) return false;
-        const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 6000);
-        try { const r = await fetch(u, { signal: ctl.signal }); return r.status !== 404; } catch { return true; } // network trouble: let the player try
-        finally { clearTimeout(tm); }
-      };
-      let mediaId = null;
-      const tmdbId = await tmdbIdOf(type, imdbId);
-      if (tmdbId && await has(tmdbId)) mediaId = tmdbId;
-      else if (await has(imdbId)) mediaId = imdbId;
-      if (!mediaId) {
-        Alert.alert(t('vidapiMissingT'), t('vidapiMissing'));
-        return openSources(video, auto, true);
-      }
+    if (settings.torrentMode === 'vidapi') {
+      const mediaId = meta?.imdb_id || meta?.imdbId || meta?.id || metaId;
       const watchedItem = watched[vid] || (pr && pr.videoId === vid ? pr : null);
       const resumeAt = settings.resume && watchedItem && watchedItem.pos < (watchedItem.dur || 1) * 0.95 ? watchedItem.pos : 0;
       const embedUrl = buildVidApiEmbedUrl({
@@ -275,9 +246,6 @@ function TitleInner() {
       else if (fs.torrents.length && torrentReady(settings)) { done = true; playTorrent(sortTorrents(fs.torrents)[0], video); }
     }
   };
-  openRef.current = openSources;
-  videosRef.current = meta?.videos || [];
-
 
   // Torrent source → resolve to a direct URL (debrid / streaming server) → play.
   const alive = useRef(true);

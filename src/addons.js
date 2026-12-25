@@ -236,7 +236,7 @@ function fetchAll(type, id, addons, { onUpdate, signal } = {}) {
       if (attempt) await new Promise((r) => setTimeout(r, 800));
       const t0 = Date.now();
       let j;
-      try { j = await getJSON(u, slow ? 10000 : STREAM_TIMEOUT); } catch { noteAddon(a.transportUrl, Date.now() - t0, false); continue; }
+      try { j = await getJSON(u, slow ? 2500 : STREAM_TIMEOUT); } catch { noteAddon(a.transportUrl, Date.now() - t0, false); continue; }
       noteAddon(a.transportUrl, Date.now() - t0, true);
       const list = j?.streams || [];
       if (!list.length) continue;

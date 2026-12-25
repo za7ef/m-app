@@ -234,18 +234,8 @@ export async function castFor(type, imdbId) {
   if (!hit) return [];
   const tv = !!(f.tv_results?.[0] && hit === f.tv_results[0]);
   const j = await tget(`/${tv ? 'tv' : 'movie'}/${hit.id}/${tv ? 'aggregate_credits' : 'credits'}`, { language: lang() });
-  const cast = (j.cast || []).slice(0, 20).map((c) => ({ id: c.id, name: c.name, photo: IMG(c.profile_path, 'w185'),
+  return (j.cast || []).slice(0, 20).map((c) => ({ id: c.id, name: c.name, photo: IMG(c.profile_path, 'w185'),
     role: c.character || (c.roles && c.roles[0] && c.roles[0].character) || '' }));
-  // names TMDB has no Arabic for (e.g. Turkish actors): one batched machine translation (cached), which writes them in Arabic letters
-  const L = getLang();
-  const todo = L && L !== 'en' ? cast.filter((c) => c.name && !hasArabic(c.name)) : [];
-  if (todo.length) {
-    try {
-      const out = String(await translate(todo.map((c) => c.name).join('\n'), L)).split('\n');
-      if (out.length === todo.length) todo.forEach((c, i) => { if (out[i].trim()) c.name = out[i].trim(); });
-    } catch {}
-  }
-  return cast;
 }
 
 export async function person(id) {
@@ -330,14 +320,4 @@ export async function browse(f, page = 1) {
   const j = await tget(`/discover/${tv ? 'tv' : 'movie'}`, q);
   const items = await localizeNames((j.results || []).filter((x) => x.poster_path && !x.adult).map((x) => toMeta(x, tv ? 'series' : 'movie')));
   return { items, more: (j.page || 1) < Math.min(j.total_pages || 1, 500) };
-}
-
-// IMDb id -> TMDB id (for VidAPI, which accepts either).
-export async function tmdbIdOf(type, imdbId) {
-  if (!TMDB_KEY || !/^tt\d+$/.test(imdbId || '')) return null;
-  try {
-    const f = await tget(`/find/${imdbId}`, { external_source: 'imdb_id' });
-    const hit = (type === 'series' ? f.tv_results : f.movie_results)?.[0];
-    return hit ? String(hit.id) : null;
-  } catch { return null; }
 }

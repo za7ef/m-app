@@ -14,7 +14,6 @@ import { Ionicons } from '@expo/vector-icons';
 import { useStore } from '../store';
 import { Txt, Row, Glass, Press } from '../components/ui';
 import { getSession, setSession } from '../session';
-import { requestAddonSources } from '../fallback';
 import { getSubtitles, getStreams, prefetchStreams, streamQuality } from '../addons';
 import { loadSubs } from '../subs';
 import { createThumbs } from '../thumbs';
@@ -564,9 +563,6 @@ export default function Player() {
             <Txt center style={{ color: '#fff', marginTop: 12 }}>تعذّر تشغيل المحتوى من VidAPI. قد يكون التضمين محظوراً أو المصدر غير متاح.</Txt>
             <Press onPress={() => setEmbedFailed(false)} style={{ marginTop: 22, paddingHorizontal: 24, paddingVertical: 12, borderRadius: 22, backgroundColor: '#d92d25' }}>
               <Txt bold style={{ color: '#fff' }}>إعادة المحاولة</Txt>
-            </Press>
-            <Press onPress={() => { requestAddonSources(sess?.videoId); router.back(); }} style={{ marginTop: 14, paddingHorizontal: 24, paddingVertical: 12, borderRadius: 22, borderWidth: 1, borderColor: 'rgba(255,255,255,0.35)' }}>
-              <Txt bold style={{ color: '#fff' }}>{t('addonSources')}</Txt>
             </Press>
             <Press onPress={() => router.back()} style={{ marginTop: 14, padding: 10 }}>
               <Txt style={{ color: '#ddd' }}>رجوع</Txt>
