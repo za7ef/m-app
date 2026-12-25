@@ -6,6 +6,24 @@ import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { Txt, Btn, Glass } from './ui';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { APP_VERSION } from '../config';
+import * as LegacyFS from 'expo-file-system/legacy';
+import * as IntentLauncher from 'expo-intent-launcher';
+
+// Android self-update: download the APK into the cache (progress shown in the card), then hand it to the system
+// installer through Expo's FileProvider (content:// URI + read grant). Same release key every build, so it updates
+// in place. If "install unknown apps" isn't allowed yet, the installer can't open; we send him to that setting for
+// our package and retry once he comes back.
+const FLAG_GRANT_READ_URI_PERMISSION = 1;
+const FLAG_ACTIVITY_NEW_TASK = 0x10000000;
+async function openInstaller(fileUri) {
+  const uri = await LegacyFS.getContentUriAsync(fileUri);
+  await IntentLauncher.startActivityAsync('android.intent.action.VIEW', {
+    data: uri, type: 'application/vnd.android.package-archive', flags: FLAG_GRANT_READ_URI_PERMISSION | FLAG_ACTIVITY_NEW_TASK,
+  });
+}
+async function openUnknownSourcesSetting() {
+  await IntentLauncher.startActivityAsync('android.settings.MANAGE_UNKNOWN_APP_SOURCES', { data: 'package:com.za7ef.mapp' });
+}
 
 // "Later" hides the prompt for that version for a day (a newer version still shows right away).
 const SNOOZE = 'm.updateSnooze';
@@ -46,8 +64,32 @@ export default function UpdatePrompt({ enabled }) {
   const rtl = isRTL();
   const later = () => { snooze(rel.tag_name); setRel(null); };
   // Install: Android opens the APK file directly; iOS opens the release page (the IPA is installed via SideStore).
+  const [dl, setDl] = useState(null); // Android: null | { p: 0..1 } | { file } (downloaded) | { err }
+  const androidInstall = async (apk) => {
+    if (dl && dl.p != null) return;
+    try {
+      const file = LegacyFS.cacheDirectory + (apk.name || 'Sahra.apk').replace(/[^\w.-]/g, '_');
+      await LegacyFS.deleteAsync(file, { idempotent: true }).catch(() => {});
+      setDl({ p: 0 });
+      const task = LegacyFS.createDownloadResumable(apk.browser_download_url, file, {}, (e) => {
+        const tot = e.totalBytesExpectedToWrite || apk.size || 0;
+        if (tot > 0) setDl({ p: Math.min(1, e.totalBytesWritten / tot) });
+      });
+      const r = await task.downloadAsync();
+      if (!r || (r.status && r.status >= 400)) throw new Error('download ' + (r && r.status));
+      setDl({ file });
+      await runInstaller(file);
+    } catch (e) { setDl({ err: true }); }
+  };
+  const runInstaller = async (file) => {
+    try { await openInstaller(file); }
+    catch { // installer couldn't open: most likely "install unknown apps" not allowed yet
+      try { await openUnknownSourcesSetting(); await openInstaller(file); } catch { setDl({ file, err: true }); }
+    }
+  };
   const install = () => {
     const apk = (rel.assets || []).find((a) => /\.apk$/i.test(a.name || ''));
+    if (AND && apk) { androidInstall(apk); return; }
     const url = Platform.OS === 'android' && apk ? apk.browser_download_url : rel.html_url;
     Linking.openURL(url).catch(() => Linking.openURL(rel.html_url).catch(() => {}));
     setRel(null);
@@ -55,13 +97,14 @@ export default function UpdatePrompt({ enabled }) {
   // While a profile picker, PIN, intro or another full-screen page is up, `enabled` is false: the found release
   // waits here and the prompt shows once the home screen is back (never two modal layers at once).
   if (!enabled) return null;
-  return <Card rel={rel} rtl={rtl} later={later} install={install} />;
+  const allow = async () => { try { await openUnknownSourcesSetting(); if (dl?.file) await runInstaller(dl.file); } catch {} };
+  return <Card rel={rel} rtl={rtl} later={later} install={install} dl={dl} allow={allow} />;
 }
 
 // Plain overlay inside the app's root view, not a native <Modal>: on iOS a Modal that closes while another
 // full-screen page is being presented could stay mounted invisibly and swallow every touch. When the prompt is
 // dismissed this whole tree unmounts, so nothing is left behind. Liquid Glass card, backdrop dimmed 40 %.
-function Card({ rel, rtl, later, install }) {
+function Card({ rel, rtl, later, install, dl, allow }) {
   useEffect(() => { const sub = BackHandler.addEventListener('hardwareBackPress', () => { later(); return true; }); return () => sub.remove(); }, []);
   return (
     <Animated.View entering={FadeIn.duration(200)} exiting={FadeOut.duration(150)} style={styles.back}>
@@ -72,14 +115,28 @@ function Card({ rel, rtl, later, install }) {
         <ScrollView style={[{ maxHeight: Math.min(320, Dimensions.get('window').height * 0.4), marginTop: 8 }, AND && { flexGrow: 0, flexShrink: 1 }]} contentContainerStyle={{ paddingBottom: 4 }}>
           <Markdown text={rel.body || ''} rtl={rtl} />
         </ScrollView>
+        {AND && dl ? (
+          <View style={{ marginTop: 14 }}>
+            {dl.p != null ? (
+              <>
+                <Txt size={14} center style={{ marginBottom: 8 }}>{t('updDownloading')} {Math.round(dl.p * 100)}%</Txt>
+                <View style={{ height: 6, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.18)', overflow: 'hidden' }}>
+                  <View style={{ width: `${Math.round(dl.p * 100)}%`, height: 6, backgroundColor: '#fff' }} />
+                </View>
+              </>
+            ) : dl.err ? (
+              <Txt size={13} center style={{ marginBottom: 4 }}>{dl.file ? t('updAllowHint') : t('updFailed')}</Txt>
+            ) : null}
+          </View>
+        ) : null}
         {AND ? (
           // Android: plain, solid buttons with a fixed height and their own layer, always kept inside the card
           <View style={{ flexDirection: 'row', marginTop: 16, flexShrink: 0, minHeight: 48 }}>
             <Pressable onPress={later} android_ripple={{ color: 'rgba(255,255,255,0.15)' }} style={[styles.aBtn, { backgroundColor: 'rgba(255,255,255,0.14)', marginEnd: 10 }]}>
               <Txt bold size={16} style={{ color: '#fff' }}>{t('updLater')}</Txt>
             </Pressable>
-            <Pressable onPress={install} android_ripple={{ color: 'rgba(0,0,0,0.12)' }} style={[styles.aBtn, { backgroundColor: '#fff' }]}>
-              <Txt bold size={16} style={{ color: '#000' }}>{t('updInstall')}</Txt>
+            <Pressable onPress={dl?.err && dl?.file ? allow : install} disabled={dl?.p != null} android_ripple={{ color: 'rgba(0,0,0,0.12)' }} style={[styles.aBtn, { backgroundColor: '#fff' }]}>
+              <Txt bold size={16} style={{ color: '#000' }}>{dl?.err && dl?.file ? t('updAllow') : dl?.p != null ? '…' : t('updInstall')}</Txt>
             </Pressable>
           </View>
         ) : (

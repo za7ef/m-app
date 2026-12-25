@@ -72,7 +72,8 @@
       "usesCleartextTraffic": true,
       "predictiveBackGestureEnabled": false,
       "permissions": [
-        "INTERNET"
+        "INTERNET",
+        "REQUEST_INSTALL_PACKAGES"
       ]
     },
     "locales": {
