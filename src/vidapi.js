@@ -84,11 +84,6 @@ export const HIDE_NATIVE_CUES_JS = `(function(){
     x0 = p.clientX; y0 = p.clientY; t0 = Date.now();
     if (t0 - lastTouch > 400) { lastTouch = t0; sig('touch'); }
   }, opt);
-  window.addEventListener('touchend', function(e){
-    var p = e.changedTouches && e.changedTouches[0]; if (!p) return;
-    var dy = p.clientY - y0, dx = p.clientX - x0, dt = Date.now() - t0;
-    if (dy > 120 && Math.abs(dx) < dy * 0.5 && dt < 600) sig('swipeDown');
-  }, opt);
   // Their fullscreen button: on iPhone it opens Apple's native player (no subtitle menu). If it does, exit it right
   // away and ask the app to rotate to landscape instead. Untested against their live player.
   document.addEventListener('webkitbeginfullscreen', function(e){

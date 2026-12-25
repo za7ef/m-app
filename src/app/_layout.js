@@ -106,7 +106,7 @@ function Root() {
         <Stack.Screen name="title/[type]/[id]" options={Platform.OS === 'android'
           ? { presentation: 'transparentModal', animation: 'slide_from_bottom', contentStyle: { backgroundColor: 'transparent' } } // sheet drawn by the page
           : { presentation: 'modal', animation: 'slide_from_bottom' }} />
-        <Stack.Screen name="player" options={{ presentation: 'fullScreenModal', animation: 'fade', orientation: 'all', gestureEnabled: true }} />
+        <Stack.Screen name="player" options={{ presentation: 'fullScreenModal', animation: 'fade', orientation: 'all', gestureEnabled: false }} />
         <Stack.Screen name="profiles" options={{ presentation: 'fullScreenModal', animation: 'fade', gestureEnabled: false }} />
         <Stack.Screen name="account" options={{ presentation: 'fullScreenModal', animation: 'fade' }} />
         <Stack.Screen name="search" options={{ animation: 'fade_from_bottom' }} />

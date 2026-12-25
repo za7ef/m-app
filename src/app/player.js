@@ -111,13 +111,7 @@ export default function Player() {
   const stripPan = useMemo(() => PanResponder.create({
     onStartShouldSetPanResponder: () => true,
     onPanResponderGrant: () => showBack(),
-    onPanResponderRelease: (_, g) => { if (g.dy > 90 && Math.abs(g.dx) < g.dy * 0.6) router.back(); },
-  }), [showBack]);
-  const edgePan = useMemo(() => PanResponder.create({
-    onStartShouldSetPanResponder: () => true,
-    onMoveShouldSetPanResponder: (_, g) => g.dx > 10,
-    onPanResponderRelease: (_, g) => { if (g.dx > 70 && Math.abs(g.dy) < 80) router.back(); },
-  }), []);
+  }), [showBack]); // tap on the top strip only shows the back button; the player closes only via that button (or Android back)
   // VidAPI progress: an entry is written as soon as the title opens (so it shows in history and «تابع المشاهدة»),
   // then updated from the player's PLAYER_EVENT messages every ~5 s, on pause/seek, on background and on close.
   // Rules match the native player: no write with an earlier spot before playback reaches the resume point,
@@ -140,7 +134,6 @@ export default function Player() {
     const m = parseVidApiMsg(ev?.nativeEvent?.data);
     if (m?.dbg) { vaDbg.current = m.dbg; return; }
     if (m?.gesture === 'touch') { showBackRef.current?.(); return; }
-    if (m?.gesture === 'swipeDown') { router.back(); return; }
     if (m?.gesture === 'rotate') { toggleRotateRef.current?.(true); return; }
     if (!m || !m.dur || !s.metaId) return;
     const e = embed.current;
@@ -583,7 +576,6 @@ export default function Player() {
         {/* thin gesture strips: top (tap shows the button, swipe down closes) and left edge (swipe right closes).
             The centre is left to their player. */}
         <View {...stripPan.panHandlers} style={{ position: 'absolute', zIndex: 40, elevation: 40, top: 0, left: 60, right: 60, height: (landscape ? 0 : insets.top) + 28 }} />
-        <View {...edgePan.panHandlers} style={{ position: 'absolute', zIndex: 40, elevation: 40, top: 60, bottom: 60, left: 0, width: Math.max(insets.left, 0) + 16 }} />
       </View>
     );
   }
