@@ -3,6 +3,7 @@
 // function returns empty results and the screens fall back to what the app had before.
 import { TMDB_KEY } from './config';
 import { getLang } from './i18n';
+import { translate } from './localize';
 
 const API = 'https://api.themoviedb.org/3';
 export const IMG = (p, size = 'w342') => (p ? `https://image.tmdb.org/t/p/${size}${p}` : null);
@@ -55,6 +56,21 @@ export async function imdbOf(type, tmdbId) {
   return id;
 }
 export const isTmdbMeta = (m) => typeof m?.id === 'string' && m.id.startsWith('tmdb:');
+
+// Names in a script that's neither Latin nor the app language (e.g. Japanese titles in Arabic mode) are machine
+// translated in one batched call per list; translate() caches per text.
+const odd = (n) => n && !/[\u0600-\u06FF]/.test(n) && /[^\u0000-\u024F\s\d\p{P}\p{S}]/u.test(n);
+export async function localizeNames(items) {
+  const L = getLang(); if (!L || L === 'en') return items;
+  const todo = items.filter((m) => odd(m.name));
+  if (!todo.length) return items;
+  try {
+    const out = await translate(todo.map((m) => m.name.replace(/\n/g, ' ')).join('\n'), L);
+    const parts = String(out).split('\n');
+    if (parts.length === todo.length) todo.forEach((m, i) => { if (parts[i].trim()) m.name = parts[i].trim(); });
+  } catch {}
+  return items;
+}
 
 // ---- years --------------------------------------------------------------------------------------------
 // value -> [from, to] (inclusive years). 'all' = no filter.
@@ -230,9 +246,16 @@ export async function person(id) {
   const p = ar || en || {};
   // Arabic name: TMDB keeps translated names in also_known_as
   const arName = (p.also_known_as || []).find((n) => hasArabic(n));
+  const L = getLang();
+  let bio = (ar && ar.biography) || (en && en.biography) || '';
+  let name = (L !== 'en' && arName) || p.name || '';
+  if (L && L !== 'en') {
+    if (bio && !hasArabic(bio)) bio = await translate(bio, L).catch(() => bio);
+    if (name && !hasArabic(name)) name = await translate(name, L).catch(() => name);
+  }
   return {
-    id, name: (getLang() !== 'en' && arName) || p.name || '', latin: (en && en.name) || p.name || '',
-    photo: IMG(p.profile_path, 'h632'), bio: (ar && ar.biography) || (en && en.biography) || '',
+    id, name, latin: (en && en.name) || p.name || '',
+    photo: IMG(p.profile_path, 'h632'), bio,
     born: p.birthday || '', place: p.place_of_birth || '',
   };
 }
@@ -245,7 +268,7 @@ export async function personCredits(id) {
     if (x.media_type === 'tv' && (x.genre_ids || []).some((g) => g === 10767 || g === 10763)) continue; // talk / news shows
     const m = toMeta(x); if (seen.has(m.id)) continue; seen.add(m.id); out.push(m);
   }
-  return out.sort((a, b) => b.popularity - a.popularity || b.year - a.year);
+  return localizeNames(out.sort((a, b) => b.popularity - a.popularity || b.year - a.year));
 }
 
 // ---- Library (المكتبة): combinable filters -------------------------------------------------------------
@@ -295,5 +318,6 @@ export async function browse(f, page = 1) {
   } else if (f.sort === 'top') { q.sort_by = 'vote_average.desc'; q['vote_count.gte'] = q.with_original_language || q.with_origin_country ? 50 : 200; }
   else { q.sort_by = 'popularity.desc'; q['vote_count.gte'] = q.with_original_language || q.with_origin_country ? 3 : 10; }
   const j = await tget(`/discover/${tv ? 'tv' : 'movie'}`, q);
-  return { items: (j.results || []).filter((x) => x.poster_path && !x.adult).map((x) => toMeta(x, tv ? 'series' : 'movie')), more: (j.page || 1) < Math.min(j.total_pages || 1, 500) };
+  const items = await localizeNames((j.results || []).filter((x) => x.poster_path && !x.adult).map((x) => toMeta(x, tv ? 'series' : 'movie')));
+  return { items, more: (j.page || 1) < Math.min(j.total_pages || 1, 500) };
 }
