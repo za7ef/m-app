@@ -20,6 +20,7 @@ import { createThumbs } from '../thumbs';
 import { filterSources } from '../hardsub';
 import { Image } from 'expo-image';
 import { WebView } from 'react-native-webview';
+import VidApiSubs from '../components/VidApiSubs';
 import { isVidApiNav, VIDAPI_BRIDGE_JS, HIDE_NATIVE_CUES_JS, parseVidApiMsg } from '../vidapi';
 import { movieHash, rankSubs, getDelay, saveDelay, subKeyOf } from '../subtools';
 import { createTranslator, GEMINI_MODEL } from '../subtrans';
@@ -85,6 +86,7 @@ export default function Player() {
   const showBackRef = useRef(null);
   const vaDbg = useRef(null); // which caption / control-bar elements the subtitle script matched (long-press rotate shows it)
   const toggleRotateRef = useRef(null);
+  const vaSubs = useRef(null); // our own subtitle overlay on the VidAPI screen
   // Visibility lives in a ref + shared value only: no React state, so showing/fading the buttons never re-renders
   // the screen or changes native views over the WebView (that closed their caption language picker after ~2 s).
   const backVis = useRef(false);
@@ -135,6 +137,8 @@ export default function Player() {
     if (m?.dbg) { vaDbg.current = m.dbg; return; }
     if (m?.gesture === 'touch') { showBackRef.current?.(); return; }
     if (m?.gesture === 'rotate') { toggleRotateRef.current?.(true); return; }
+    if (m?.bar) { vaSubs.current?.onMsg(m); return; }
+    if (m) vaSubs.current?.onMsg(m);
     if (!m || !m.dur || !s.metaId) return;
     const e = embed.current;
     if (m.status === 'seeked') e.target = 0; // the user moved on purpose
@@ -525,6 +529,7 @@ export default function Player() {
         {settings.keepAwake ? <KeepAwake /> : null}
 
         {!embedFailed ? (
+          <View style={{ flex: 1 }}>
           <WebView
             ref={webRef}
             key={embedSrc || s.embedUrl}
@@ -550,6 +555,8 @@ export default function Player() {
             onError={() => setEmbedFailed(true)}
             onHttpError={(event) => { if (event.nativeEvent.statusCode >= 400) setEmbedFailed(true); }}
           />
+          <VidApiSubs ref={vaSubs} type={s.type} videoId={s.videoId} addons={addons} settings={settings} />
+          </View>
         ) : (
           <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 28 }}>
             <Ionicons name="alert-circle-outline" size={42} color="#fff" />
@@ -566,6 +573,11 @@ export default function Player() {
         <Animated.View style={[{ position: 'absolute', zIndex: 50, elevation: 50, top: (landscape ? Math.max(insets.top, 8) : insets.top) + 60, left: Math.max(insets.left, 8) + 6 }, backSt]}>
           <Pressable onPress={whenShown(embedBack)} hitSlop={10} style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' }}>
             <Ionicons name="chevron-back" size={24} color="#fff" />
+          </Pressable>
+        </Animated.View>
+        <Animated.View style={[{ position: 'absolute', zIndex: 50, elevation: 50, top: (landscape ? Math.max(insets.top, 8) : insets.top) + 60, right: Math.max(insets.right, 8) + 52 }, backSt]}>
+          <Pressable onPress={whenShown(() => vaSubs.current?.openPicker())} hitSlop={10} style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' }}>
+            <Ionicons name="text" size={19} color="#fff" />
           </Pressable>
         </Animated.View>
         <Animated.View style={[{ position: 'absolute', zIndex: 50, elevation: 50, top: (landscape ? Math.max(insets.top, 8) : insets.top) + 60, right: Math.max(insets.right, 8) + 6 }, backSt]}>

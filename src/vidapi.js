@@ -35,7 +35,7 @@ export const VIDAPI_BRIDGE_JS = `(function(){
   window.addEventListener('message', function(e){
     var d = e.data;
     if (typeof d === 'string') { try { d = JSON.parse(d); } catch (x) { return; } }
-    if (d && d.__sahraObj && d.__sahraObj.k === 'dbg') { send(d.__sahraObj); return; }
+    if (d && d.__sahraObj && (d.__sahraObj.k === 'dbg' || d.__sahraObj.k === 'bar')) { send(d.__sahraObj); return; }
     if (d && (d.__sahra === 'touch' || d.__sahra === 'swipeDown' || d.__sahra === 'rotate')) { send({ k: d.__sahra }); return; }
     if (!d || typeof d !== 'object' || d.type !== 'PLAYER_EVENT' || !d.data) return;
     send({ k: 'ev', s: d.data.player_status, t: d.data.player_progress, d: d.data.player_duration });
@@ -50,6 +50,10 @@ export const VIDAPI_BRIDGE_JS = `(function(){
 export function parseVidApiMsg(raw) {
   let m; try { m = JSON.parse(raw); } catch { return null; }
   if (m && (m.k === 'touch' || m.k === 'swipeDown' || m.k === 'rotate')) return { gesture: m.k };
+  if (m && m.k === 'bar') { // where our own subtitle line sits: fractions of the player height (0 = top)
+    const f = (x) => (Number.isFinite(Number(x)) ? Math.min(0.98, Math.max(0.3, Number(x))) : null);
+    return { bar: { on: !!m.on, yOn: f(m.yOn), yOff: f(m.yOff) } };
+  }
   if (m && m.k === 'dbg') return { dbg: { cap: String(m.cap || '').slice(0, 120), bar: String(m.bar || '').slice(0, 120) } };
   if (!m || (m.k !== 'ev' && m.k !== 'v')) return null;
   const pos = Number(m.t), dur = Number(m.d);
@@ -179,6 +183,28 @@ export const HIDE_NATIVE_CUES_JS = `(function(){
   window.addEventListener('touchstart', act, { passive: true, capture: true });
   window.addEventListener('mousemove', act, { passive: true, capture: true });
   var q = false; function soon(){ if (q) return; q = true; setTimeout(function(){ q = false; place(); }, 60); }
+  // For the app's own subtitle overlay: the bar state (same 150 ms hysteresis) plus where a line should sit with the
+  // bar up / down, as fractions of this frame's height. Only the frame that holds the <video> reports.
+  var rOn = null, rPend = null, rAt = 0, rSent = '';
+  function report(){
+    var v = document.querySelector('video'); if (!v) return;
+    var b = barTop(), on = !!(b && seen(b.el));
+    if (!b && Date.now() - lastAct < 3000) on = true;
+    if (on !== rOn) {
+      if (rPend !== on) { rPend = on; rAt = Date.now(); setTimeout(report, 160); return; }
+      if (Date.now() - rAt < 150) return;
+    }
+    rOn = on; rPend = null;
+    var r = v.getBoundingClientRect(), H = innerHeight || 1, picB = r.bottom;
+    if (v.videoWidth && v.videoHeight && r.width && r.height) { var ph = Math.min(r.height, r.width * v.videoHeight / v.videoWidth); picB = r.top + (r.height + ph) / 2; }
+    picB = Math.min(picB, H);
+    var yOff = (picB - 14) / H, yOn = b && seen(b.el) ? Math.min(b.r.top - 10, picB - 14) / H : (picB - 70) / H;
+    var key = (on ? 1 : 0) + '|' + yOn.toFixed(2) + '|' + yOff.toFixed(2);
+    if (key === rSent) return; rSent = key;
+    sig2({ k: 'bar', on: on, yOn: +yOn.toFixed(3), yOff: +yOff.toFixed(3) });
+  }
+  setInterval(report, 250);
+  window.addEventListener('touchstart', function(){ setTimeout(report, 40); }, { passive: true, capture: true });
   window.addEventListener('resize', function(){ setTimeout(function(){ base = null; barY = null; rules = null; place(true); }, 300); });
   try { new MutationObserver(soon).observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style', 'data-controls', 'hidden'], subtree: true }); } catch (e) {}
   setInterval(function(){ place(); }, 250);

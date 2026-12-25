@@ -6,6 +6,7 @@
 - UpdatePrompt: نقل useState(dl) فوق `if (!rel) return null` (انهيار hooks منذ 17b93e8).
 - الإضافات: Torrentio ضمن DEFAULT_ADDONS، وترحيل لمرة واحدة (migAddons1428) يضيف ويفعّل OpenSubtitles v3 وTorrentio.
 - SubDL/SubSource: إضافات keyed:// متوقفة افتراضيًا، نافذة مفتاح API (SecureStore)، تحقّق عبر api.subdl.com و/api/validate-api-key ثم الـmanifest؛ الرابط base64url("key/langs/hiInclude/[type:0/]").
+- VidAPI: ترجمة خاصة (VidApiSubs) من إضافات الترجمة، ساعة محلية مستوفاة من PLAYER_EVENT، إزاحة ±0.5ث، موضع من رسالة 'bar' (yOn/yOff) بدون حركة.
 
 ## 1.4.27 — 2026-12-25
 
