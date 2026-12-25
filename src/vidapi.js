@@ -140,7 +140,7 @@ export const HIDE_NATIVE_CUES_JS = `(function(){
     if (appliedOff === o) return; appliedOff = o;
     try {
       if (!rule) { rule = document.createElement('style'); rule.id = '__sahraCapPos'; (document.head || document.documentElement).appendChild(rule); }
-      rule.textContent = CAP.split(',').map(function(x){ return x + '{transform:translateY(' + o + 'px)!important;transition:transform .25s ease!important}'; }).join('');
+      rule.textContent = CAP.split(',').map(function(x){ return x + '{transform:translateY(' + o + 'px)!important;transition:none!important;animation:none!important}'; }).join('');
     } catch (e) {}
   }
   function place(force){
