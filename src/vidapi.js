@@ -66,7 +66,12 @@ export const HIDE_NATIVE_CUES_JS = `(function(){
   try {
     var st = document.createElement('style'); st.id = '__sahraCues';
     st.textContent = 'video::cue{opacity:0!important;color:transparent!important;background:transparent!important;text-shadow:none!important}'
-      + 'video::-webkit-media-text-track-container{display:none!important}';
+      + 'video::-webkit-media-text-track-container{display:none!important}'
+      // portrait: lift the player's own caption layer above its control bar (common player class names; unverified
+      // which one their player uses, since the live player sits behind a captcha)
+      + '@media (orientation: portrait){.plyr__captions,.jw-captions,.vjs-text-track-display,.art-subtitle,.vds-captions,[data-media-captions],[class*="subtitle-text"],[class*="caption-text"],[class*="captions-display"]{transform:translateY(-56px)!important}}'
+      // landscape: their captions sit around 75 % of the height; move them down toward the bottom edge
+      + '@media (orientation: landscape){.plyr__captions,.jw-captions,.vjs-text-track-display,.art-subtitle,.vds-captions,[data-media-captions],[class*="subtitle-text"],[class*="caption-text"],[class*="captions-display"]{transform:translateY(14vh)!important}}';
     (document.head || document.documentElement).appendChild(st);
   } catch (e) {}
   function sig(k){

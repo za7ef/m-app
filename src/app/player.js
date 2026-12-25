@@ -84,14 +84,18 @@ export default function Player() {
   // declared before anything assigns them (they used to be declared further down, so every render crashed)
   const showBackRef = useRef(null);
   const toggleRotateRef = useRef(null);
-  const [backOn, setBackOn] = useState(false);
+  // Visibility lives in a ref + shared value only: no React state, so showing/fading the buttons never re-renders
+  // the screen or changes native views over the WebView (that closed their caption language picker after ~2 s).
+  const backVis = useRef(false);
   const backOp = useSharedValue(0);
   const backTimer = useRef(null);
   const showBack = useCallback(() => {
-    setBackOn(true); backOp.value = withTiming(1, { duration: 150 });
+    backVis.current = true; backOp.value = withTiming(1, { duration: 150 });
     clearTimeout(backTimer.current);
-    backTimer.current = setTimeout(() => { backOp.value = withTiming(0, { duration: 400 }); setBackOn(false); }, 3000);
+    backTimer.current = setTimeout(() => { backOp.value = withTiming(0, { duration: 400 }); backVis.current = false; }, 3000);
   }, []);
+  // a tap on a faded (invisible) button only reveals it; the next tap acts (Android keeps them faintly visible: acts at once)
+  const whenShown = (fn) => () => { if (Platform.OS !== 'android' && !backVis.current) { showBack(); return; } fn(); };
   useEffect(() => { if (s.embedUrl) showBack(); return () => clearTimeout(backTimer.current); }, [landscape, s.embedUrl]); // also on rotate
   showBackRef.current = showBack;
   // our own rotate button (instead of their fullscreen, which opens Apple's player on iPhone)
@@ -564,13 +568,13 @@ export default function Player() {
           </View>
         )}
         {/* back button: hidden until the screen is touched (or the phone rotates), fades after 3 s */}
-        <Animated.View pointerEvents={backOn || AND ? 'auto' : 'none'} style={[{ position: 'absolute', zIndex: 50, elevation: 50, top: Math.max(insets.top, 8) + 4, left: Math.max(insets.left, 8) + 6 }, backSt]}>
-          <Pressable onPress={embedBack} hitSlop={10} style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' }}>
+        <Animated.View style={[{ position: 'absolute', zIndex: 50, elevation: 50, top: (landscape ? Math.max(insets.top, 8) : insets.top) + 60, left: Math.max(insets.left, 8) + 6 }, backSt]}>
+          <Pressable onPress={whenShown(embedBack)} hitSlop={10} style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' }}>
             <Ionicons name="chevron-back" size={24} color="#fff" />
           </Pressable>
         </Animated.View>
-        <Animated.View pointerEvents={backOn || AND ? 'auto' : 'none'} style={[{ position: 'absolute', zIndex: 50, elevation: 50, top: Math.max(insets.top, 8) + 4, right: Math.max(insets.right, 8) + 6 }, backSt]}>
-          <Pressable onPress={() => toggleRotate(false)} hitSlop={10} style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' }}>
+        <Animated.View style={[{ position: 'absolute', zIndex: 50, elevation: 50, top: (landscape ? Math.max(insets.top, 8) : insets.top) + 60, right: Math.max(insets.right, 8) + 6 }, backSt]}>
+          <Pressable onPress={whenShown(() => toggleRotate(false))} hitSlop={10} style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' }}>
             <Ionicons name={landscape ? 'contract-outline' : 'expand-outline'} size={20} color="#fff" />
           </Pressable>
         </Animated.View>
