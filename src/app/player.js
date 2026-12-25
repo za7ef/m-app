@@ -71,7 +71,7 @@ export default function Player() {
   }, [s.embedUrl]);
   const awayRef = useRef(false);
   // back: if the page somehow left the player, return to it; otherwise close the player
-  const embedBack = useCallback(() => { if (awayRef.current) { awayRef.current = false; reloadEmbed(); } else router.back(); }, [reloadEmbed]);
+  const embedBack = useCallback(() => { if (Platform.OS === 'android' && awayRef.current) { awayRef.current = false; reloadEmbed(); } else router.back(); }, [reloadEmbed]);
   const onEmbedNav = useCallback((nav) => {
     const url = nav?.url || '';
     if (!url || isVidApiNav(url)) { awayRef.current = false; return; }
@@ -539,14 +539,14 @@ export default function Player() {
             mediaPlaybackRequiresUserAction={false}
             setSupportMultipleWindows={false}
             javaScriptCanOpenWindowsAutomatically={false}
-            onNavigationStateChange={onEmbedNav}
+            onNavigationStateChange={Platform.OS === 'android' ? onEmbedNav : undefined}
             onOpenWindow={() => {}}
             originWhitelist={['https://*']}
             injectedJavaScriptBeforeContentLoaded={VIDAPI_BRIDGE_JS}
             injectedJavaScript={HIDE_NATIVE_CUES_JS}
             injectedJavaScriptForMainFrameOnly={false}
             onMessage={onEmbedMessage}
-            onShouldStartLoadWithRequest={(r) => (r.isTopFrame === false ? /^(https?:|about:|blob:|data:)/i.test(r.url || '') : isVidApiNav(r.url))}
+            onShouldStartLoadWithRequest={(r) => (r.isTopFrame === false ? (Platform.OS !== 'android' || /^(https?:|about:|blob:|data:)/i.test(r.url || '')) : isVidApiNav(r.url))}
             onError={() => setEmbedFailed(true)}
             onHttpError={(event) => { if (event.nativeEvent.statusCode >= 400) setEmbedFailed(true); }}
           />
