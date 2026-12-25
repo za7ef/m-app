@@ -21,6 +21,7 @@ export function buildVidApiEmbedUrl({ type, id, season, episode, lang = 'ar', st
 }
 
 // Top-level navigation stays on the player host; ads cannot redirect the whole screen elsewhere.
+// Anything else (ads, intent://, market://, other sites) is refused for the top page.
 export function isVidApiNav(url) {
   return /^https:\/\/([a-z0-9-]+\.)*vaplayer\.ru(\/|$|\?)/i.test(String(url || '')) || String(url || '') === 'about:blank';
 }

@@ -54,9 +54,31 @@ export default function Player() {
   // VidAPI screen: Android hardware back always closes the player
   useEffect(() => {
     if (!s.embedUrl || Platform.OS !== 'android') return;
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => { router.back(); return true; });
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => { embedBack(); return true; });
     return () => sub.remove();
   }, [s.embedUrl]);
+  // Ad protection (Android especially): the player page must stay on vaplayer.ru. If a tap on an ad still moves
+  // the top page elsewhere, stop it and reload the player at the last known position.
+  const webRef = useRef(null);
+  const lastPosRef = useRef(0);
+  const [embedSrc, setEmbedSrc] = useState(null);
+  useEffect(() => { setEmbedSrc(s.embedUrl || null); lastPosRef.current = s.startAt || 0; }, [s.embedUrl]);
+  const reloadEmbed = useCallback(() => {
+    if (!s.embedUrl) return;
+    const at = Math.floor(lastPosRef.current || 0);
+    const base = s.embedUrl.replace(/([?&])resumeAt=[^&]*&?/, '$1').replace(/[?&]$/, '');
+    setEmbedSrc(at > 0 ? `${base}${base.includes('?') ? '&' : '?'}resumeAt=${at}&_r=${Date.now() % 100000}` : `${base}${base.includes('?') ? '&' : '?'}_r=${Date.now() % 100000}`);
+  }, [s.embedUrl]);
+  const awayRef = useRef(false);
+  // back: if the page somehow left the player, return to it; otherwise close the player
+  const embedBack = useCallback(() => { if (awayRef.current) { awayRef.current = false; reloadEmbed(); } else router.back(); }, [reloadEmbed]);
+  const onEmbedNav = useCallback((nav) => {
+    const url = nav?.url || '';
+    if (!url || isVidApiNav(url)) { awayRef.current = false; return; }
+    awayRef.current = true;
+    try { webRef.current?.stopLoading(); } catch {}
+    reloadEmbed();
+  }, [reloadEmbed]);
   const { width: winW, height: winH } = useWindowDimensions();
   const landscape = winW > winH;
   // declared before anything assigns them (they used to be declared further down, so every render crashed)
@@ -119,6 +141,7 @@ export default function Player() {
     if (e.target > 0 && m.pos < e.target - 15) return; // still before the resume point: keep the saved spot
     e.target = 0;
     const done = m.status === 'completed' || m.pos >= m.dur * 0.9;
+    lastPosRef.current = m.pos;
     e.pending = embedEntry(done ? m.dur : m.pos, m.dur);
     if (done || m.status === 'paused' || m.status === 'seeked' || Date.now() - e.last >= 5000) embedCommit();
   }, [s.embedUrl, embedCommit]);
@@ -503,8 +526,9 @@ export default function Player() {
 
         {!embedFailed ? (
           <WebView
-            key={s.embedUrl}
-            source={{ uri: s.embedUrl }}
+            ref={webRef}
+            key={embedSrc || s.embedUrl}
+            source={{ uri: embedSrc || s.embedUrl }}
             style={{ flex: 1, backgroundColor: '#000' }}
             javaScriptEnabled
             domStorageEnabled
@@ -514,12 +538,15 @@ export default function Player() {
             allowsPictureInPictureMediaPlayback
             mediaPlaybackRequiresUserAction={false}
             setSupportMultipleWindows={false}
+            javaScriptCanOpenWindowsAutomatically={false}
+            onNavigationStateChange={onEmbedNav}
+            onOpenWindow={() => {}}
             originWhitelist={['https://*']}
             injectedJavaScriptBeforeContentLoaded={VIDAPI_BRIDGE_JS}
             injectedJavaScript={HIDE_NATIVE_CUES_JS}
             injectedJavaScriptForMainFrameOnly={false}
             onMessage={onEmbedMessage}
-            onShouldStartLoadWithRequest={(r) => r.isTopFrame === false || isVidApiNav(r.url)}
+            onShouldStartLoadWithRequest={(r) => (r.isTopFrame === false ? /^(https?:|about:|blob:|data:)/i.test(r.url || '') : isVidApiNav(r.url))}
             onError={() => setEmbedFailed(true)}
             onHttpError={(event) => { if (event.nativeEvent.statusCode >= 400) setEmbedFailed(true); }}
           />
@@ -537,7 +564,7 @@ export default function Player() {
         )}
         {/* back button: hidden until the screen is touched (or the phone rotates), fades after 3 s */}
         <Animated.View pointerEvents={backOn ? 'auto' : 'none'} style={[{ position: 'absolute', zIndex: 50, top: Math.max(insets.top, 8) + 4, left: Math.max(insets.left, 8) + 6 }, backSt]}>
-          <Pressable onPress={() => router.back()} hitSlop={10} style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' }}>
+          <Pressable onPress={embedBack} hitSlop={10} style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' }}>
             <Ionicons name="chevron-back" size={24} color="#fff" />
           </Pressable>
         </Animated.View>
