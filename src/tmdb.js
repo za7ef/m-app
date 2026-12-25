@@ -247,3 +247,53 @@ export async function personCredits(id) {
   }
   return out.sort((a, b) => b.popularity - a.popularity || b.year - a.year);
 }
+
+// ---- Library (المكتبة): combinable filters -------------------------------------------------------------
+// genre ids per tab; 'anime' is special (animation + Japanese).
+export const GENRES = {
+  movie: [['18', 'drama'], ['28', 'action'], ['10749', 'romance'], ['12', 'adventure'], ['16', 'animation'], ['35', 'comedy'], ['80', 'crime'], ['99', 'documentary'],
+    ['10751', 'family'], ['14', 'fantasy'], ['36', 'history'], ['27', 'horror'], ['10402', 'music'],
+    ['9648', 'mystery'], ['878', 'scifi'], ['53', 'thriller'], ['10752', 'war'], ['37', 'western']],
+  series: [['18', 'drama'], ['10759', 'actionAdventure'], ['16', 'animation'], ['35', 'comedy'], ['80', 'crime'], ['99', 'documentary'], ['10751', 'family'], ['10762', 'kids'], ['9648', 'mystery'], ['10764', 'reality'], ['10765', 'scifiFantasy'],
+    ['10766', 'soap'], ['10768', 'warPolitics'], ['37', 'western']],
+};
+// origin: country code, or { lang } for language-based groups
+export const ORIGINS = [
+  ['US', 'US'], ['KR', 'KR'], ['arabic', { lang: 'ar' }], ['GB', 'GB'], ['JP', 'JP'], ['CN', 'CN'], ['IN', 'IN'], ['TR', 'TR'],
+  ['FR', 'FR'], ['ES', 'ES'], ['DE', 'DE'], ['IT', 'IT'], ['CA', 'CA'], ['MX', 'MX'], ['BR', 'BR'], ['TH', 'TH'], ['PH', 'PH'],
+  ['TW', 'TW'], ['HK', 'HK'], ['IR', 'IR'], ['RU', 'RU'],
+];
+export function libYears() {
+  const now = new Date().getFullYear();
+  const ys = []; for (let y = now; y >= now - 6; y--) ys.push(String(y));
+  return ['all', ...ys, '2010s', '2000s', '1990s', '1980s', 'old'];
+}
+export const SORTS = ['popular', 'top', 'newest'];
+
+// f = { tab: 'movie'|'series', genre: 'all'|id|'anime', origin: 'all'|key, year: 'all'|'2025'|'2010s'|'old', sort }
+export async function browse(f, page = 1) {
+  const tv = f.tab === 'series';
+  const q = { page, language: lang(), include_adult: 'false', include_video: 'false' };
+  if (f.genre === 'anime') { q.with_genres = '16'; q.with_original_language = 'ja'; }
+  else if (f.genre && f.genre !== 'all') q.with_genres = f.genre;
+  else if (tv) q.without_genres = '10763,10767'; // no news / talk shows
+  if (f.origin && f.origin !== 'all') {
+    const o = ORIGINS.find(([k]) => k === f.origin);
+    if (o && typeof o[1] === 'object') q.with_original_language = o[1].lang;
+    else if (o) q.with_origin_country = o[1];
+  }
+  let r = null;
+  if (/^\d{4}$/.test(f.year || '')) r = [+f.year, +f.year];
+  else if (f.year === 'old') r = [1900, 1979];
+  else r = yearRange(f.year);
+  const dk = tv ? 'first_air_date' : 'primary_release_date';
+  if (r) { q[dk + '.gte'] = `${r[0]}-01-01`; q[dk + '.lte'] = `${r[1]}-12-31`; }
+  if (f.sort === 'newest') {
+    q.sort_by = `${dk}.desc`;
+    if (!q[dk + '.lte']) q[dk + '.lte'] = new Date().toISOString().slice(0, 10); // not unreleased titles
+    q['vote_count.gte'] = 3;
+  } else if (f.sort === 'top') { q.sort_by = 'vote_average.desc'; q['vote_count.gte'] = q.with_original_language || q.with_origin_country ? 50 : 200; }
+  else { q.sort_by = 'popularity.desc'; q['vote_count.gte'] = q.with_original_language || q.with_origin_country ? 3 : 10; }
+  const j = await tget(`/discover/${tv ? 'tv' : 'movie'}`, q);
+  return { items: (j.results || []).filter((x) => x.poster_path && !x.adult).map((x) => toMeta(x, tv ? 'series' : 'movie')), more: (j.page || 1) < Math.min(j.total_pages || 1, 500) };
+}

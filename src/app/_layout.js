@@ -110,6 +110,7 @@ function Root() {
         <Stack.Screen name="profiles" options={{ presentation: 'fullScreenModal', animation: 'fade', gestureEnabled: false }} />
         <Stack.Screen name="account" options={{ presentation: 'fullScreenModal', animation: 'fade' }} />
         <Stack.Screen name="search" options={{ animation: 'fade_from_bottom' }} />
+        <Stack.Screen name="library" options={{ animation: 'slide_from_bottom' }} />
         <Stack.Screen name="person/[id]" options={{ presentation: Platform.OS === 'ios' ? 'modal' : 'card', animation: 'slide_from_bottom' }} />
         <Stack.Screen name="downloads" options={{ presentation: 'modal' }} />
         <Stack.Screen name="history" options={{ presentation: 'modal' }} />
