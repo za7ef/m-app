@@ -12,6 +12,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useStore, useTheme } from '../../../store';
 import { Txt, Row, Btn, IconBtn, Glass, Press, Chips } from '../../../components/ui';
 import { MediaRow, Poster } from '../../../components/media';
+import CastRow from '../../../components/CastRow';
 import { getMeta, getStreams, prefetchStreams, fetchCatalog, streamQuality, allowedFor } from '../../../addons';
 import { setSession } from '../../../session';
 import { magnetOf, resolveTorrent, torrentReady, sortTorrents, torrentErrorKey, endDirectPlayback, warmEngine } from '../../../torrent';
@@ -374,7 +375,7 @@ function TitleInner() {
           {sources ? <Sources s={filterSources(sources, settings, metaId)} onHide={(st, group) => { if (group) hideGroup(st, metaId); else hideSource(st); setSources((o) => (o ? { ...o } : o)); }} resolving={resolving} info={resolveInfo} onCancel={cancelResolve} ready={torrentReady(settings)} onPlay={(st) => play(st, sources.video)} onTorrent={(tt) => playTorrent(tt, sources.video)} /> : null}
 
           {loc?.description || meta.description ? <Txt size={15} style={{ marginTop: 16, lineHeight: 22 }}>{loc?.description || meta.description}</Txt> : null}
-          {meta.cast?.length ? <Txt sub size={13} style={{ marginTop: 10 }} numberOfLines={2}>{t('cast')}: {meta.cast.slice(0, 5).join('، ')}</Txt> : null}
+          <CastRow type={type} imdbId={(meta.imdb_id || meta.imdbId || (/^tt\d+/.test(String(meta.id || '')) ? meta.id : '') || (/^tt\d+/.test(String(metaId || '')) ? metaId : '')).split(':')[0]} fallback={meta.cast} />
           {meta.director?.length ? <Txt sub size={13} style={{ marginTop: 4 }}>{t('director')}: {[].concat(meta.director).join('، ')}</Txt> : null}
 
           <Row gap={28} style={{ marginTop: 18, marginBottom: 6 }}>

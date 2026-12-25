@@ -75,6 +75,13 @@ function About({ th }) {
         <Item icon="document-text-outline" label="VLCKit / libVLC — LGPL-2.1" onPress={() => Linking.openURL('https://code.videolan.org/videolan/VLCKit')} />
         <Item icon="document-text-outline" label="anacrolix/torrent — MPL-2.0" onPress={() => Linking.openURL('https://github.com/anacrolix/torrent')} last />
       </Section>
+      <Section title="TMDB">
+        <View style={{ padding: 16, alignItems: 'center' }}>
+          <Image source={require('../../../assets/tmdb-logo.png')} style={{ width: 200, height: 26 }} resizeMode="contain" />
+          <Txt sub center size={13} style={{ marginTop: 10, lineHeight: 19 }}>This product uses the TMDB API but is not endorsed or certified by TMDB.</Txt>
+        </View>
+        <Item icon="open-outline" label="themoviedb.org" onPress={() => Linking.openURL('https://www.themoviedb.org')} last />
+      </Section>
       <Txt dim center size={12} style={{ marginHorizontal: 30, lineHeight: 18, marginBottom: 10 }}>{t('licensesNote')}</Txt>
       <Txt dim center size={12} style={{ marginHorizontal: 30, lineHeight: 18 }}>{t('aboutNotAffiliated')}</Txt>
     </View>
