@@ -21,6 +21,7 @@ import { filterSources } from '../hardsub';
 import { Image } from 'expo-image';
 import { WebView } from 'react-native-webview';
 import VidApiSubs from '../components/VidApiSubs';
+import { Sheet, Opt } from '../components/PlayerSheet';
 import { isVidApiNav, VIDAPI_BRIDGE_JS, HIDE_NATIVE_CUES_JS, parseVidApiMsg } from '../vidapi';
 import { movieHash, rankSubs, getDelay, saveDelay, subKeyOf } from '../subtools';
 import { createTranslator, GEMINI_MODEL } from '../subtrans';
@@ -823,30 +824,6 @@ function SubTools({ delay, setDelay, cur, cues, syncAt, setSyncAt, hasSub, canNe
       ) : null}
       <View style={{ height: 1, backgroundColor: 'rgba(255,255,255,0.15)', marginTop: 12 }} />
     </View>
-  );
-}
-
-function Opt({ label, on, onPress }) {
-  return (
-    <Pressable onPress={onPress} style={{ paddingVertical: 13, paddingHorizontal: 18 }}>
-      <Row gap={10}>
-        <Ionicons name={on ? 'checkmark-circle' : 'ellipse-outline'} size={20} color={on ? '#fff' : '#777'} />
-        <Txt style={{ color: '#fff', flex: 1 }} size={15} numberOfLines={1}>{label}</Txt>
-      </Row>
-    </Pressable>
-  );
-}
-
-function Sheet({ visible, onClose, children }) {
-  const insets = useSafeAreaInsets();
-  return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} supportedOrientations={['portrait', 'landscape']}>
-      <Pressable style={{ flex: 1 }} onPress={onClose} />
-      <Glass radius={28} style={{ maxHeight: '60%', marginHorizontal: 8, marginBottom: insets.bottom + 8 }}>
-        <View style={{ alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: '#888', marginTop: 8 }} />
-        <ScrollView contentContainerStyle={{ paddingVertical: 8 }}>{children}</ScrollView>
-      </Glass>
-    </Modal>
   );
 }
 
