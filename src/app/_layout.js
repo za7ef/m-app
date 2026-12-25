@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, ScrollView, Pressable, Share } from 'react-native';
+import { View, Text, ScrollView, Pressable, Share, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { APP_VERSION } from '../config';
 import { Stack, useRouter, usePathname } from 'expo-router';
@@ -103,7 +103,9 @@ function Root() {
       <StatusBar style={th.dark ? 'light' : 'dark'} />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: th.bg }, animation: 'fade' }}>
         <Stack.Screen name="(tabs)" />
-        <Stack.Screen name="title/[type]/[id]" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
+        <Stack.Screen name="title/[type]/[id]" options={Platform.OS === 'android'
+          ? { presentation: 'transparentModal', animation: 'slide_from_bottom', contentStyle: { backgroundColor: 'transparent' } } // sheet drawn by the page
+          : { presentation: 'modal', animation: 'slide_from_bottom' }} />
         <Stack.Screen name="player" options={{ presentation: 'fullScreenModal', animation: 'fade', orientation: 'all', gestureEnabled: true }} />
         <Stack.Screen name="profiles" options={{ presentation: 'fullScreenModal', animation: 'fade', gestureEnabled: false }} />
         <Stack.Screen name="account" options={{ presentation: 'fullScreenModal', animation: 'fade' }} />

@@ -28,7 +28,49 @@ const FILL = { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 };
 const { width: W } = Dimensions.get('window');
 const HERO = W * 0.62;
 
+// Android: present like the iOS sheet (rounded card over a dimmed home screen, drag the handle down to close).
+// iOS keeps its native modal sheet untouched.
 export default function Title() {
+  return Platform.OS === 'android' ? <AndroidSheet><TitleInner /></AndroidSheet> : <TitleInner />;
+}
+
+function AndroidSheet({ children }) {
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const th = useTheme();
+  const H = Dimensions.get('window').height;
+  const y = useSharedValue(0);
+  const closing = useRef(false);
+  const close = () => { if (closing.current) return; closing.current = true; router.back(); };
+  const pan = useMemo(() => PanResponder.create({
+    onStartShouldSetPanResponder: () => true,
+    onMoveShouldSetPanResponder: (_, g) => g.dy > 6 && Math.abs(g.dy) > Math.abs(g.dx),
+    onPanResponderMove: (_, g) => { y.value = Math.max(0, g.dy); },
+    onPanResponderRelease: (_, g) => {
+      if (g.dy > 130 || g.vy > 1.1) { y.value = withTiming(H, { duration: 220 }, () => {}); setTimeout(close, 180); }
+      else y.value = withTiming(0, { duration: 200 });
+    },
+    onPanResponderTerminate: () => { y.value = withTiming(0, { duration: 200 }); },
+  }), [H]);
+  const sheetSt = useAnimatedStyle(() => ({ transform: [{ translateY: y.value }] }));
+  const dimSt = useAnimatedStyle(() => ({ opacity: interpolate(y.value, [0, H * 0.6], [1, 0], Extrapolation.CLAMP) }));
+  return (
+    <View style={{ flex: 1 }}>
+      <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.5)' }, dimSt]}>
+        <Press style={{ flex: 1 }} onPress={close} />
+      </Animated.View>
+      <Animated.View style={[{ flex: 1, marginTop: insets.top + 10, borderTopLeftRadius: 18, borderTopRightRadius: 18, overflow: 'hidden', backgroundColor: th.bg }, sheetSt]}>
+        {children}
+        {/* drag handle + grab strip along the top (sides left free for the page's own buttons) */}
+        <View {...pan.panHandlers} style={{ position: 'absolute', top: 0, left: 64, right: 64, height: 44, alignItems: 'center', zIndex: 30 }}>
+          <View style={{ marginTop: 7, width: 40, height: 5, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.55)' }} />
+        </View>
+      </Animated.View>
+    </View>
+  );
+}
+
+function TitleInner() {
   const th = useTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
