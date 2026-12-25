@@ -1,6 +1,7 @@
 // On launch: compare the latest GitHub Release with this build and offer the update. Silent on any failure.
 import React, { useEffect, useState } from 'react';
-import { View, ScrollView, Linking, StyleSheet, Platform, Dimensions, BackHandler } from 'react-native';
+import { View, ScrollView, Linking, StyleSheet, Platform, Dimensions, BackHandler, Pressable } from 'react-native';
+const AND = Platform.OS === 'android';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { Txt, Btn, Glass } from './ui';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -64,17 +65,29 @@ function Card({ rel, rtl, later, install }) {
   useEffect(() => { const sub = BackHandler.addEventListener('hardwareBackPress', () => { later(); return true; }); return () => sub.remove(); }, []);
   return (
     <Animated.View entering={FadeIn.duration(200)} exiting={FadeOut.duration(150)} style={styles.back}>
-      <Glass radius={26} style={styles.card}>
+      <Glass radius={26} style={[styles.card, AND && { maxHeight: Dimensions.get('window').height - 80 }]}>
         <Txt bold size={20} center>{t('updateTitle')}</Txt>
         <Txt sub center size={14} style={{ marginTop: 4, writingDirection: 'ltr' }}>{rel.tag_name.replace(/^v?/, 'v')}</Txt>
         <Txt bold size={16} style={{ marginTop: 14 }}>{t('whatsNew')}</Txt>
-        <ScrollView style={{ maxHeight: Math.min(320, Dimensions.get('window').height * 0.4), marginTop: 8 }} contentContainerStyle={{ paddingBottom: 4 }}>
+        <ScrollView style={[{ maxHeight: Math.min(320, Dimensions.get('window').height * 0.4), marginTop: 8 }, AND && { flexGrow: 0, flexShrink: 1 }]} contentContainerStyle={{ paddingBottom: 4 }}>
           <Markdown text={rel.body || ''} rtl={rtl} />
         </ScrollView>
-        <View style={{ flexDirection: 'row', gap: 10, marginTop: 16 }}>
-          <Btn kind="glass" title={t('updLater')} onPress={later} style={{ flex: 1 }} />
-          <Btn kind="light" title={t('updInstall')} onPress={install} style={{ flex: 1 }} />
-        </View>
+        {AND ? (
+          // Android: plain, solid buttons with a fixed height and their own layer, always kept inside the card
+          <View style={{ flexDirection: 'row', marginTop: 16, flexShrink: 0, minHeight: 48 }}>
+            <Pressable onPress={later} android_ripple={{ color: 'rgba(255,255,255,0.15)' }} style={[styles.aBtn, { backgroundColor: 'rgba(255,255,255,0.14)', marginEnd: 10 }]}>
+              <Txt bold size={16} style={{ color: '#fff' }}>{t('updLater')}</Txt>
+            </Pressable>
+            <Pressable onPress={install} android_ripple={{ color: 'rgba(0,0,0,0.12)' }} style={[styles.aBtn, { backgroundColor: '#fff' }]}>
+              <Txt bold size={16} style={{ color: '#000' }}>{t('updInstall')}</Txt>
+            </Pressable>
+          </View>
+        ) : (
+          <View style={{ flexDirection: 'row', gap: 10, marginTop: 16 }}>
+            <Btn kind="glass" title={t('updLater')} onPress={later} style={{ flex: 1 }} />
+            <Btn kind="light" title={t('updInstall')} onPress={install} style={{ flex: 1 }} />
+          </View>
+        )}
       </Glass>
     </Animated.View>
   );
@@ -105,4 +118,5 @@ function Markdown({ text }) {
 const styles = StyleSheet.create({
   back: { ...StyleSheet.absoluteFillObject, zIndex: 200, elevation: 200, backgroundColor: 'rgba(0,0,0,0.4)', alignItems: 'center', justifyContent: 'center', padding: 22 },
   card: { width: '100%', maxWidth: 440, padding: 20 },
+  aBtn: { flex: 1, minHeight: 48, borderRadius: 14, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', elevation: 2 },
 });
