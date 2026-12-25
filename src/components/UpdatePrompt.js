@@ -60,11 +60,12 @@ export default function UpdatePrompt({ enabled }) {
     setupUpdateChecks();
     return () => { ok = false; };
   }, [enabled]);
+  // every hook stays above the early return: rel goes null -> release, and a hook after it changed the hook count
+  const [dl, setDl] = useState(null); // Android: null | { p: 0..1 } | { file } (downloaded) | { err }
   if (!rel) return null;
   const rtl = isRTL();
   const later = () => { snooze(rel.tag_name); setRel(null); };
   // Install: Android opens the APK file directly; iOS opens the release page (the IPA is installed via SideStore).
-  const [dl, setDl] = useState(null); // Android: null | { p: 0..1 } | { file } (downloaded) | { err }
   const androidInstall = async (apk) => {
     if (dl && dl.p != null) return;
     try {
