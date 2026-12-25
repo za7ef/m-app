@@ -1,5 +1,13 @@
 # سجل التغييرات / Changelog
 
+## 1.4.30 — 2026-12-26
+
+- src/embeds.js: مزوّدو التضمين VidAPI (فحص مسبق 404) وVidora (TMDB فقط، startAt) وBingeAPI (أمر seek الموثّق بعد الجاهزية) وViduki (API 1)؛ ترتيب يبدأ بآخر مزوّد مستخدم؛ isEmbedNav لكل مزوّد.
+- الجسر: توحيد أحداث PLAYER_EVENT (VidAPI/Vidora) وbingeapi_player وMEDIA_DATA وviduki:all-servers-failed؛ رسالتا fail وalive.
+- المشغّل: تبديل تلقائي عند حدث فشل أو HTTP ≥400 أو عدم وصول أي حدث خلال 20 ث أو مقطع بديل أقصر من دقيقتين؛ دون العودة لمزوّد مجرَّب؛ شاشة الخطأ عند فشل الكل فقط؛ زر CC يظهر بعد أول حدث وقت.
+- tmdbOf عبر /find لمعرّف TMDB؛ الإعدادات: إعادة تسمية القسم والخيارات والنص التوضيحي.
+- CI: IPA على macos-26 (arm64، Xcode 26.6)؛ كاش npm/node_modules وCocoaPods وsetup-gradle.
+
 ## 1.4.29 — 2026-12-26
 
 - KeyPanel داخل القائمة بدل KeySheet (Modal)؛ أزرار Pressable بألوان ثابتة، حقل بنص أبيض وإطار وزر إظهار ولصق (expo-clipboard)، returnKeyType done يحفظ، automaticallyAdjustKeyboardInsets.

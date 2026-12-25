@@ -31,15 +31,49 @@ export function isVidApiNav(url) {
 // (our top frame). This only listens and forwards; it never touches the page, the player or its checks.
 export const VIDAPI_BRIDGE_JS = `(function(){
   if (window.__sahraBridge) return; window.__sahraBridge = true;
+  var bDur = 0, bPos = 0;
   function send(o){ try { window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify(o)); } catch (e) {} }
   window.addEventListener('message', function(e){
     var d = e.data;
     if (typeof d === 'string') { try { d = JSON.parse(d); } catch (x) { return; } }
     if (d && d.__sahraObj && (d.__sahraObj.k === 'dbg' || d.__sahraObj.k === 'bar')) { send(d.__sahraObj); return; }
     if (d && (d.__sahra === 'touch' || d.__sahra === 'swipeDown' || d.__sahra === 'rotate')) { send({ k: d.__sahra }); return; }
-    if (!d || typeof d !== 'object' || d.type !== 'PLAYER_EVENT' || !d.data) return;
-    send({ k: 'ev', s: d.data.player_status, t: d.data.player_progress, d: d.data.player_duration });
+    if (!d || typeof d !== 'object') return;
+    // VidAPI {player_status, player_progress, player_duration} and Vidora {event, currentTime, duration}
+    if (d.type === 'PLAYER_EVENT' && d.data) {
+      var x = d.data;
+      send({ k: 'ev', s: x.player_status || x.event, t: x.player_progress != null ? x.player_progress : x.currentTime, d: x.player_duration != null ? x.player_duration : x.duration });
+      return;
+    }
+    // BingeAPI {source:'bingeapi_player', event, info}
+    if (d.source === 'bingeapi_player') {
+      var ev = d.event, info = d.info;
+      if (ev === 'duration' && info > 0) { bDur = Number(info); return; }
+      if (ev === 'error') { if (/all servers|no sources|not (be )?found|not available/i.test(String(info || ''))) send({ k: 'fail', why: String(info || '').slice(0, 80) }); return; }
+      if (ev === 'time') { bPos = Number(info) || 0; send({ k: 'ev', s: 'timeupdate', t: bPos, d: bDur }); return; }
+      if (ev === 'seek') { bPos = Number(info) || bPos; send({ k: 'ev', s: 'seeked', t: bPos, d: bDur }); return; }
+      if (ev === 'play' || ev === 'pause' || ev === 'ended') { send({ k: 'ev', s: ev === 'play' ? 'playing' : ev === 'pause' ? 'paused' : 'completed', t: bPos, d: bDur }); return; }
+      send({ k: 'alive' }); return; // serverchange, buffering, volume…: the player is up
+    }
+    // Viduki: every server failed
+    if (d.type === 'viduki:all-servers-failed') { send({ k: 'fail', why: String(d.stage || '') }); return; }
+    // Viduki / Vidora progress snapshot: the entry updated last holds {watched, duration}
+    if (d.type === 'MEDIA_DATA' && d.data && typeof d.data === 'object') {
+      var best = null;
+      (function walk(o, depth){
+        if (!o || typeof o !== 'object' || depth > 5) return;
+        if (o.progress && typeof o.progress === 'object' && o.progress.duration > 0) {
+          var lu = Number(o.last_updated) || 0;
+          if (!best || lu >= best.lu) best = { lu: lu, t: Number(o.progress.watched) || 0, d: Number(o.progress.duration) };
+        }
+        for (var key in o) if (Object.prototype.hasOwnProperty.call(o, key)) walk(o[key], depth + 1);
+      })(d.data, 0);
+      if (best) send({ k: 'ev', s: 'timeupdate', t: best.t, d: best.d });
+      return;
+    }
   });
+  // BingeAPI has no start-time URL option: the app asks for the documented 'seek' command once the player is up.
+  window.__sahraSeek = function(sec){ try { window.postMessage({ source: 'bingeapi_player_command', command: 'seek', value: sec }, '*'); var f = document.querySelectorAll('iframe'); for (var i = 0; i < f.length; i++) f[i].contentWindow.postMessage({ source: 'bingeapi_player_command', command: 'seek', value: sec }, '*'); } catch (e) {} };
   // Fallback: if a <video> ever lives in this same-origin page, read its time (read-only).
   setInterval(function(){
     try { var v = document.querySelector('video'); if (v && v.duration > 0) send({ k: 'v', s: v.paused ? 'paused' : 'playing', t: v.currentTime, d: v.duration }); } catch (e) {}
@@ -55,6 +89,8 @@ export function parseVidApiMsg(raw) {
     return { bar: { on: !!m.on, yOn: f(m.yOn), yOff: f(m.yOff) } };
   }
   if (m && m.k === 'dbg') return { dbg: { cap: String(m.cap || '').slice(0, 120), bar: String(m.bar || '').slice(0, 120) } };
+  if (m && m.k === 'fail') return { fail: String(m.why || '') };
+  if (m && m.k === 'alive') return { alive: true };
   if (!m || (m.k !== 'ev' && m.k !== 'v')) return null;
   const pos = Number(m.t), dur = Number(m.d);
   if (!Number.isFinite(pos) || pos < 0) return null;

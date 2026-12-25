@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState, useCallback } from 'react';
+import { PROVIDERS } from '../../embeds';
 import { View, StyleSheet, RefreshControl, Platform } from 'react-native';
 import Animated, { useSharedValue, useAnimatedScrollHandler, useAnimatedStyle, interpolate, Extrapolation } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -12,6 +13,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Hero, MediaRow, Poster, WideCard, metaHref } from '../../components/media';
 import { catalogsOf, fetchCatalog, allowedFor, OPEN_MOVIES_URL } from '../../addons';
 import { t } from '../../i18n';
+const EMBED_IDS = PROVIDERS.map((x) => x.id);
 
 const GENRE_ROWS = [['Action', 'أكشن'], ['Comedy', 'كوميديا'], ['Animation', 'رسوم متحركة'], ['Sci-Fi', 'خيال علمي'], ['Documentary', 'وثائقي']];
 
@@ -63,7 +65,7 @@ export default function Home() {
     return ((first && rows[first.key]?.items) || []).filter(ok);
   }, [rows, cats, profile]);
 
-  const cw = Object.values(progress || {}).sort((a, b) => b.at - a.at).filter((p) => (p.pos > 5 && p.pos < (p.dur || 1) * 0.95) || (p.source?.provider === 'vidapi' && !p.dur)); // a just-opened VidAPI title has no duration yet
+  const cw = Object.values(progress || {}).sort((a, b) => b.at - a.at).filter((p) => (p.pos > 5 && p.pos < (p.dur || 1) * 0.95) || (EMBED_IDS.includes(p.source?.provider) && !p.dur)); // a just-opened direct-source title has no duration yet
 
   const onScroll = useAnimatedScrollHandler((e) => { y.value = e.contentOffset.y; });
   const headerBg = useAnimatedStyle(() => ({ opacity: interpolate(y.value, [0, 160], [0, 1], Extrapolation.CLAMP) }));

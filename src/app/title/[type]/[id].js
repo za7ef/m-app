@@ -22,7 +22,8 @@ import Trailer, { MuteButton, trailerIdOf } from '../../../components/Trailer';
 import { localizeMeta, localizeEpisodes, translate } from '../../../localize';
 import { DlButton, SourcePicker, SeasonSheet, startDownload, pct } from '../../../components/Downloads';
 import { useDownloads, offlineSession } from '../../../downloads';
-import { buildVidApiEmbedUrl } from '../../../vidapi';
+import { providerOrder, providerById } from '../../../embeds';
+import { tmdbOf } from '../../../tmdb';
 
 const FILL = { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 };
 
@@ -175,13 +176,17 @@ function TitleInner() {
     // Playback mode "VidAPI" (a choice in the torrent playback setting) opens the embed immediately:
     // do not fetch add-on streams or show the source/server picker in this mode.
     if (settings.torrentMode === 'vidapi') {
-      const mediaId = meta?.imdb_id || meta?.imdbId || meta?.id || metaId;
+      // «مصادر مباشرة»: VidAPI, Vidora, BingeAPI, Viduki. The player tries them in order (last used first) and
+      // switches by itself when one does not have the title.
+      const raw = String(meta?.imdb_id || meta?.imdbId || meta?.id || metaId || '');
+      const imdb = /^tt\d+$/.test(raw) ? raw : (/^tt\d+$/.test(String(metaId)) ? String(metaId) : null);
+      let tmdb = /^tmdb:\d+$/.test(raw) ? raw.slice(5) : (/^tmdb:\d+$/.test(String(metaId)) ? String(metaId).slice(5) : (meta?.moviedb_id ? String(meta.moviedb_id) : null));
+      if (!tmdb && imdb) tmdb = await tmdbOf(type, imdb).catch(() => null);
       const watchedItem = watched[vid] || (pr && pr.videoId === vid ? pr : null);
       const resumeAt = settings.resume && watchedItem && watchedItem.pos < (watchedItem.dur || 1) * 0.95 ? watchedItem.pos : 0;
-      const embedUrl = buildVidApiEmbedUrl({
-        type, id: mediaId, season: video?.season, episode: video?.episode || video?.number,
-        lang: settings.subLang, startAt: resumeAt,
-      });
+      const embedCtx = { type, imdb, tmdb, season: video?.season, episode: video?.episode || video?.number, lang: settings.subLang };
+      const embedChain = providerOrder(watchedItem?.source?.provider).filter((id) => providerById(id).build({ ...embedCtx, startAt: 0 }));
+      const embedUrl = embedChain.length ? providerById(embedChain[0]).build({ ...embedCtx, startAt: resumeAt }) : null;
       if (!embedUrl) {
         Alert.alert(t('playError'), 'تعذّر تحديد معرّف IMDb أو TMDB صالح لهذا المحتوى.');
         return;
@@ -194,7 +199,7 @@ function TitleInner() {
         metaId, type, videoId: video ? video.id : metaId, season: video?.season,
         episode: video?.episode || video?.number, poster: meta?.poster,
         background: meta?.background, thumb: video?.thumbnail, startAt: resumeAt,
-        source: { provider: 'vidapi' }, episodes: isSeries ? episodes : null,
+        embedCtx, embedChain, source: { provider: embedChain[0] }, episodes: isSeries ? episodes : null,
         next: null,
       });
       router.push('/player');

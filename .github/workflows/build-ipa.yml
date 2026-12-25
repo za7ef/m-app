@@ -10,7 +10,9 @@ permissions:
 
 jobs:
   ios:
-    runs-on: macos-26-intel # needs Xcode 26.6+ (macos-15-intel has only 26.3); arm64 macos-latest is the fallback when it has capacity
+    # Apple Silicon (arm64) runner: Xcode 26.6 is the default on macos-26 (runner image 20261215).
+    # Fallback if arm64 has no capacity: macos-26-intel (same Xcode, about 2x slower).
+    runs-on: macos-26
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
@@ -31,9 +33,28 @@ jobs:
             exit 1
           fi
 
+      - name: Xcode 26.6
+        run: sudo xcode-select -s /Applications/Xcode_26.6.app && xcodebuild -version
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      # no lockfile in the repo: the caches are keyed on package.json
+      - name: Cache npm + node_modules
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.npm
+            node_modules
+          key: ios-npm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package.json') }}
+          restore-keys: ios-npm-${{ runner.os }}-${{ runner.arch }}-
+      - name: Cache CocoaPods
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/Library/Caches/CocoaPods
+            ~/.cocoapods/repos
+          key: pods-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package.json', 'app.json') }}
+          restore-keys: pods-${{ runner.os }}-${{ runner.arch }}-
 
       - uses: actions/setup-go@v5
         with:
@@ -42,7 +63,7 @@ jobs:
       - name: Build torrent engine (iOS)
         run: bash engine/build.sh ios
       - name: Install
-        run: npm install
+        run: npm install --no-audit --no-fund
 
       - name: Prebuild iOS project
         run: npx expo prebuild -p ios --clean --no-install

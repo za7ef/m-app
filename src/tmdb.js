@@ -55,6 +55,21 @@ export async function imdbOf(type, tmdbId) {
   imdbCache.set(k, id);
   return id;
 }
+// TMDB numeric id for an IMDb id (needed by embed players that take TMDB ids only, e.g. Vidora).
+const tmdbIdCache = new Map();
+export async function tmdbOf(type, imdbId) {
+  const k = type + imdbId;
+  if (tmdbIdCache.has(k)) return tmdbIdCache.get(k);
+  let id = null;
+  try {
+    const j = await tget(`/find/${imdbId}`, { external_source: 'imdb_id' });
+    const r = (type === 'series' ? j?.tv_results : j?.movie_results) || [];
+    id = r[0]?.id ? String(r[0].id) : null;
+  } catch {}
+  tmdbIdCache.set(k, id);
+  return id;
+}
+
 export const isTmdbMeta = (m) => typeof m?.id === 'string' && m.id.startsWith('tmdb:');
 
 // Names in a script that's neither Latin nor the app language (e.g. Japanese titles in Arabic mode) are machine

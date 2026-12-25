@@ -22,7 +22,8 @@ import { Image } from 'expo-image';
 import { WebView } from 'react-native-webview';
 import VidApiSubs from '../components/VidApiSubs';
 import { Sheet, Opt } from '../components/PlayerSheet';
-import { isVidApiNav, VIDAPI_BRIDGE_JS, HIDE_NATIVE_CUES_JS, parseVidApiMsg } from '../vidapi';
+import { VIDAPI_BRIDGE_JS, HIDE_NATIVE_CUES_JS, parseVidApiMsg } from '../vidapi';
+import { providerById, providerName, isEmbedNav, precheck } from '../embeds';
 import { movieHash, rankSubs, getDelay, saveDelay, subKeyOf } from '../subtools';
 import { createTranslator, GEMINI_MODEL } from '../subtrans';
 import { getLang } from '../i18n';
@@ -64,19 +65,69 @@ export default function Player() {
   const webRef = useRef(null);
   const lastPosRef = useRef(0);
   const [embedSrc, setEmbedSrc] = useState(null);
-  useEffect(() => { setEmbedSrc(s.embedUrl || null); lastPosRef.current = s.startAt || 0; }, [s.embedUrl]);
+  // Direct providers: s.embedChain lists provider ids in the order to try (last used first). On a failure the next
+  // untried one opens by itself at the last position (small toast); only when all fail the error screen shows.
+  const [prov, setProv] = useState(s.embedChain?.[0] || 'vidapi');
+  const provRef = useRef(prov); provRef.current = prov;
+  const triedRef = useRef(new Set());
+  const failTimer = useRef(null);
+  const seekSent = useRef(false);
+  const [hasClock, setHasClock] = useState(false); // our CC/sync only once the provider reports playback time
+  const [toast, setToast] = useState(null);
+  const toastTimer = useRef(null);
+  const showToast = (msg) => { setToast(msg); clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast(null), 2600); };
+  const urlFor = (id, at) => {
+    const p = providerById(id); if (!p || !s.embedCtx) return id === 'vidapi' && !s.embedCtx ? s.embedUrl : null;
+    return p.build({ ...s.embedCtx, startAt: at });
+  };
+  const armFail = useCallback(() => {
+    clearTimeout(failTimer.current);
+    failTimer.current = setTimeout(() => failRef.current?.('timeout'), 20000); // no playback event within ~20 s
+  }, []);
+  const failRef = useRef(null);
+  const openProvider = useCallback(async (startIdx, at, announce) => {
+    const chain = s.embedChain?.length ? s.embedChain : ['vidapi'];
+    for (let i = startIdx; i < chain.length; i++) {
+      const id = chain[i];
+      if (triedRef.current.has(id)) continue; // never loop back to a provider already tried for this episode
+      triedRef.current.add(id);
+      const url = urlFor(id, at);
+      if (!url) continue;
+      const p = providerById(id);
+      if (announce) showToast(`جاري التبديل إلى ${p?.name || id}…`);
+      if (p?.precheck && !(await precheck(url))) continue; // VidAPI: 404 = not in its library
+      if (!mounted.current) return;
+      seekSent.current = false; setHasClock(false); setEmbedFailed(false);
+      setProv(id); provRef.current = id; setEmbedSrc(url); armFail();
+      return;
+    }
+    clearTimeout(failTimer.current);
+    setEmbedFailed(true);
+  }, [s.embedUrl, armFail]);
+  const failNow = useCallback((why) => {
+    clearTimeout(failTimer.current);
+    const chain = s.embedChain?.length ? s.embedChain : ['vidapi'];
+    openProvider(Math.max(0, chain.indexOf(provRef.current)), lastPosRef.current || s.startAt || 0, true);
+  }, [openProvider]);
+  failRef.current = failNow;
+  useEffect(() => {
+    if (!s.embedUrl) return;
+    lastPosRef.current = s.startAt || 0; triedRef.current = new Set();
+    openProvider(0, s.startAt || 0, false);
+    return () => { clearTimeout(failTimer.current); clearTimeout(toastTimer.current); };
+  }, [s.embedUrl]);
+  const retryAll = () => { triedRef.current = new Set(); openProvider(0, lastPosRef.current || s.startAt || 0, false); };
   const reloadEmbed = useCallback(() => {
     if (!s.embedUrl) return;
-    const at = Math.floor(lastPosRef.current || 0);
-    const base = s.embedUrl.replace(/([?&])resumeAt=[^&]*&?/, '$1').replace(/[?&]$/, '');
-    setEmbedSrc(at > 0 ? `${base}${base.includes('?') ? '&' : '?'}resumeAt=${at}&_r=${Date.now() % 100000}` : `${base}${base.includes('?') ? '&' : '?'}_r=${Date.now() % 100000}`);
+    const u = urlFor(provRef.current, Math.floor(lastPosRef.current || 0));
+    if (u) setEmbedSrc(`${u}${u.includes('?') ? '&' : '?'}_r=${Date.now() % 100000}`);
   }, [s.embedUrl]);
   const awayRef = useRef(false);
   // back: if the page somehow left the player, return to it; otherwise close the player
   const embedBack = useCallback(() => { if (Platform.OS === 'android' && awayRef.current) { awayRef.current = false; reloadEmbed(); } else router.back(); }, [reloadEmbed]);
   const onEmbedNav = useCallback((nav) => {
     const url = nav?.url || '';
-    if (!url || isVidApiNav(url)) { awayRef.current = false; return; }
+    if (!url || isEmbedNav(url, provRef.current)) { awayRef.current = false; return; }
     awayRef.current = true;
     try { webRef.current?.stopLoading(); } catch {}
     reloadEmbed();
@@ -121,7 +172,7 @@ export default function Player() {
   // and >= 90 % counts as finished (saved at the end so it leaves «تابع المشاهدة»).
   const embed = useRef({ pending: null, last: 0, target: 0, wrote: false });
   const embedEntry = (pos, dur) => ({ metaId: s.metaId, type: s.type, videoId: s.videoId, name: s.title, poster: s.poster,
-    background: s.background, thumb: s.thumb, season: s.season, episode: s.episode, epLabel: s.subtitle, pos, dur, source: s.source });
+    background: s.background, thumb: s.thumb, season: s.season, episode: s.episode, epLabel: s.subtitle, pos, dur, source: { ...(s.source || {}), provider: provRef.current } });
   const embedCommit = useCallback(() => { const e = embed.current; if (e.pending) { saveProgress(e.pending); e.pending = null; e.last = Date.now(); } }, [saveProgress]);
   const embedCommitRef = useRef(embedCommit); embedCommitRef.current = embedCommit;
   useEffect(() => {
@@ -133,13 +184,31 @@ export default function Player() {
     const sub = AppState.addEventListener('change', (st) => { if (st !== 'active') embedCommitRef.current(); });
     return () => { sub.remove(); embedCommitRef.current(); };
   }, [s.embedUrl]);
+  const hasClockRef = useRef(false);
+  useEffect(() => { hasClockRef.current = hasClock; }, [hasClock]);
+  // BingeAPI: no start-time URL option, so seek once with its documented command when the player is up
+  const trySeek = () => {
+    const at = Math.floor(lastPosRef.current || s.startAt || 0);
+    if (seekSent.current || !providerById(provRef.current)?.seekCmd || at < 5) return;
+    seekSent.current = true;
+    setTimeout(() => { try { webRef.current?.injectJavaScript(`window.__sahraSeek && window.__sahraSeek(${at}); true;`); } catch {} }, 800);
+  };
   const onEmbedMessage = useCallback((ev) => {
     const m = parseVidApiMsg(ev?.nativeEvent?.data);
     if (m?.dbg) { vaDbg.current = m.dbg; return; }
-    if (m?.gesture === 'touch') { showBackRef.current?.(); return; }
+    if (m?.gesture === 'touch') { showBackRef.current?.(); if (!hasClockRef.current) armFail(); return; } // user busy (e.g. their check): give more time
+    if (m?.fail !== undefined) { failRef.current?.(m.fail || 'fail'); return; }
+    if (m?.alive) { clearTimeout(failTimer.current); trySeek(); return; }
     if (m?.gesture === 'rotate') { toggleRotateRef.current?.(true); return; }
     if (m?.bar) { vaSubs.current?.onMsg(m); return; }
-    if (m) vaSubs.current?.onMsg(m);
+    if (m) {
+      clearTimeout(failTimer.current);
+      // a stand-in clip (about a minute) instead of the real title counts as "not available here"
+      if (m.dur > 0 && m.dur < 120) { failRef.current?.('short'); return; }
+      if (!hasClockRef.current && m.pos >= 0) { hasClockRef.current = true; setHasClock(true); }
+      trySeek();
+      vaSubs.current?.onMsg(m);
+    }
     if (!m || !m.dur || !s.metaId) return;
     const e = embed.current;
     if (m.status === 'seeked') e.target = 0; // the user moved on purpose
@@ -533,8 +602,8 @@ export default function Player() {
           <View style={{ flex: 1 }}>
           <WebView
             ref={webRef}
-            key={embedSrc || s.embedUrl}
-            source={{ uri: embedSrc || s.embedUrl }}
+            key={embedSrc || 'none'}
+            source={{ uri: embedSrc || 'about:blank' }}
             style={{ flex: 1, backgroundColor: '#000' }}
             javaScriptEnabled
             domStorageEnabled
@@ -552,17 +621,17 @@ export default function Player() {
             injectedJavaScript={HIDE_NATIVE_CUES_JS}
             injectedJavaScriptForMainFrameOnly={false}
             onMessage={onEmbedMessage}
-            onShouldStartLoadWithRequest={(r) => (r.isTopFrame === false ? (Platform.OS !== 'android' || /^(https?:|about:|blob:|data:)/i.test(r.url || '')) : isVidApiNav(r.url))}
-            onError={() => setEmbedFailed(true)}
-            onHttpError={(event) => { if (event.nativeEvent.statusCode >= 400) setEmbedFailed(true); }}
+            onShouldStartLoadWithRequest={(r) => (r.isTopFrame === false ? (Platform.OS !== 'android' || /^(https?:|about:|blob:|data:)/i.test(r.url || '')) : isEmbedNav(r.url, provRef.current))}
+            onError={() => failRef.current?.('net')}
+            onHttpError={(event) => { if (event.nativeEvent.statusCode >= 400) failRef.current?.('http'); }}
           />
           <VidApiSubs ref={vaSubs} type={s.type} videoId={s.videoId} addons={addons} settings={settings} />
           </View>
         ) : (
           <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 28 }}>
             <Ionicons name="alert-circle-outline" size={42} color="#fff" />
-            <Txt center style={{ color: '#fff', marginTop: 12 }}>تعذّر تشغيل المحتوى من VidAPI. قد يكون التضمين محظوراً أو المصدر غير متاح.</Txt>
-            <Press onPress={() => setEmbedFailed(false)} style={{ marginTop: 22, paddingHorizontal: 24, paddingVertical: 12, borderRadius: 22, backgroundColor: '#d92d25' }}>
+            <Txt center style={{ color: '#fff', marginTop: 12 }}>تعذّر تشغيل المحتوى من كل المصادر المباشرة. قد يكون غير متاح حاليًا.</Txt>
+            <Press onPress={retryAll} style={{ marginTop: 22, paddingHorizontal: 24, paddingVertical: 12, borderRadius: 22, backgroundColor: '#d92d25' }}>
               <Txt bold style={{ color: '#fff' }}>إعادة المحاولة</Txt>
             </Press>
             <Press onPress={() => router.back()} style={{ marginTop: 14, padding: 10 }}>
@@ -576,13 +645,18 @@ export default function Player() {
             <Ionicons name="chevron-back" size={24} color="#fff" />
           </Pressable>
         </Animated.View>
-        <Animated.View style={[{ position: 'absolute', zIndex: 50, elevation: 50, top: (landscape ? Math.max(insets.top, 8) : insets.top) + 60, right: Math.max(insets.right, 8) + 52 }, backSt]}>
+        {toast ? (
+          <View pointerEvents="none" style={{ position: 'absolute', zIndex: 60, elevation: 60, top: (landscape ? Math.max(insets.top, 8) : insets.top) + 108, alignSelf: 'center', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 16, backgroundColor: 'rgba(0,0,0,0.7)' }}>
+            <Txt style={{ color: '#fff', fontSize: 13 }}>{toast}</Txt>
+          </View>
+        ) : null}
+        {hasClock && !embedFailed ? <Animated.View style={[{ position: 'absolute', zIndex: 50, elevation: 50, top: (landscape ? Math.max(insets.top, 8) : insets.top) + 60, right: Math.max(insets.right, 8) + 52 }, backSt]}>
           <Pressable onPress={whenShown(() => vaSubs.current?.openPicker())} hitSlop={10} style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' }}>
             <Ionicons name="text" size={19} color="#fff" />
           </Pressable>
-        </Animated.View>
+        </Animated.View> : null}
         <Animated.View style={[{ position: 'absolute', zIndex: 50, elevation: 50, top: (landscape ? Math.max(insets.top, 8) : insets.top) + 60, right: Math.max(insets.right, 8) + 6 }, backSt]}>
-          <Pressable onPress={whenShown(() => toggleRotate(false))} onLongPress={() => Alert.alert('VidAPI', vaDbg.current ? `captions: ${vaDbg.current.cap}\nbar: ${vaDbg.current.bar}` : 'no match yet')} hitSlop={10} style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' }}>
+          <Pressable onPress={whenShown(() => toggleRotate(false))} onLongPress={() => Alert.alert(providerName(prov), vaDbg.current ? `captions: ${vaDbg.current.cap}\nbar: ${vaDbg.current.bar}` : 'no match yet')} hitSlop={10} style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' }}>
             <Ionicons name={landscape ? 'contract-outline' : 'expand-outline'} size={20} color="#fff" />
           </Pressable>
         </Animated.View>
