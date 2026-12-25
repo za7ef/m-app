@@ -101,7 +101,8 @@ export default function Player() {
     else ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).then(() => setTimeout(() => ScreenOrientation.unlockAsync().catch(() => {}), 900)).catch(() => {});
   }, [landscape, showBack]);
   toggleRotateRef.current = toggleRotate;
-  const backSt = useAnimatedStyle(() => ({ opacity: backOp.value }));
+  const AND = Platform.OS === 'android';
+  const backSt = useAnimatedStyle(() => ({ opacity: AND ? Math.max(0.45, backOp.value) : backOp.value }));
   const stripPan = useMemo(() => PanResponder.create({
     onStartShouldSetPanResponder: () => true,
     onPanResponderGrant: () => showBack(),
@@ -563,20 +564,20 @@ export default function Player() {
           </View>
         )}
         {/* back button: hidden until the screen is touched (or the phone rotates), fades after 3 s */}
-        <Animated.View pointerEvents={backOn ? 'auto' : 'none'} style={[{ position: 'absolute', zIndex: 50, top: Math.max(insets.top, 8) + 4, left: Math.max(insets.left, 8) + 6 }, backSt]}>
+        <Animated.View pointerEvents={backOn || AND ? 'auto' : 'none'} style={[{ position: 'absolute', zIndex: 50, elevation: 50, top: Math.max(insets.top, 8) + 4, left: Math.max(insets.left, 8) + 6 }, backSt]}>
           <Pressable onPress={embedBack} hitSlop={10} style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' }}>
             <Ionicons name="chevron-back" size={24} color="#fff" />
           </Pressable>
         </Animated.View>
-        <Animated.View pointerEvents={backOn ? 'auto' : 'none'} style={[{ position: 'absolute', zIndex: 50, top: Math.max(insets.top, 8) + 4, right: Math.max(insets.right, 8) + 6 }, backSt]}>
+        <Animated.View pointerEvents={backOn || AND ? 'auto' : 'none'} style={[{ position: 'absolute', zIndex: 50, elevation: 50, top: Math.max(insets.top, 8) + 4, right: Math.max(insets.right, 8) + 6 }, backSt]}>
           <Pressable onPress={() => toggleRotate(false)} hitSlop={10} style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' }}>
             <Ionicons name={landscape ? 'contract-outline' : 'expand-outline'} size={20} color="#fff" />
           </Pressable>
         </Animated.View>
         {/* thin gesture strips: top (tap shows the button, swipe down closes) and left edge (swipe right closes).
             The centre is left to their player. */}
-        <View {...stripPan.panHandlers} style={{ position: 'absolute', zIndex: 40, top: 0, left: 60, right: 60, height: (landscape ? 0 : insets.top) + 28 }} />
-        <View {...edgePan.panHandlers} style={{ position: 'absolute', zIndex: 40, top: 60, bottom: 60, left: 0, width: Math.max(insets.left, 0) + 16 }} />
+        <View {...stripPan.panHandlers} style={{ position: 'absolute', zIndex: 40, elevation: 40, top: 0, left: 60, right: 60, height: (landscape ? 0 : insets.top) + 28 }} />
+        <View {...edgePan.panHandlers} style={{ position: 'absolute', zIndex: 40, elevation: 40, top: 60, bottom: 60, left: 0, width: Math.max(insets.left, 0) + 16 }} />
       </View>
     );
   }
