@@ -4,7 +4,7 @@ export const APP_NAME_AR = 'سهرة';
 export const APP_NAME_EN = 'Sahra';
 export const APP_NAME = APP_NAME_AR;
 export const appName = (lang) => (lang === 'en' ? APP_NAME_EN : APP_NAME_AR);
-export const APP_VERSION = '1.4.28';
+export const APP_VERSION = '1.4.29';
 export const DEVELOPER = 'za7ef';
 export const DEVELOPER_URL = 'https://github.com/za7ef';
 export const REPO_URL = 'https://github.com/za7ef/m-app';

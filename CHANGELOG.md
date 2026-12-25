@@ -1,5 +1,9 @@
 # سجل التغييرات / Changelog
 
+## 1.4.29 — 2026-12-26
+
+- KeyPanel داخل القائمة بدل KeySheet (Modal)؛ أزرار Pressable بألوان ثابتة، حقل بنص أبيض وإطار وزر إظهار ولصق (expo-clipboard)، returnKeyType done يحفظ، automaticallyAdjustKeyboardInsets.
+
 ## 1.4.28 — 2026-12-26
 
 - المشغّل: إزالة الإغلاق بالسحب للأسفل (الشريط العلوي وVidAPI) وبالسحب من الحافة، وgestureEnabled=false لشاشة المشغّل؛ زر الرجوع في Android باقٍ.
