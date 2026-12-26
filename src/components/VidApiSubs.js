@@ -1,5 +1,5 @@
 // Our own subtitles over the VidAPI player (their player is in a WebView we can't style or feed files to).
-// Subtitles come from the enabled subtitle add-ons (OpenSubtitles, SubDL/SubSource when keyed), Arabic first.
+// Subtitles come from the enabled subtitle add-ons (OpenSubtitles, SubDL/SubSource/Wyzie when keyed), Arabic first.
 // Timing: VidAPI's PLAYER_EVENT player_progress, interpolated with a local clock between events, frozen while
 // paused, re-anchored on seeks. Position: one fixed spot with their bar up and one with it down (sent by the
 // frame script), bottom-anchored so a new line never moves the text; no animation.

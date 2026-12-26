@@ -34,12 +34,28 @@ export const KEYED = {
     id: 'community.subdl.subtitles', name: 'SubDL Subtitles', version: '1.2.2' },
   subsource: { host: 'https://subsource.strem.top', langs: 'arabic,english', tail: 'hiInclude/type:0/', getKey: 'https://subsource.net/dashboard/profile',
     id: 'community.subsource.subtitles', name: 'SubSource Subtitles', version: '1.4.2' },
+  // Wyzie Subs: not a Stremio add-on; its official search API is called directly with the user's key.
+  wyzie: { direct: true, getKey: 'https://sub.wyzie.io/redeem', id: 'io.wyzie.subs', name: 'Wyzie Subs', version: '1' },
 };
+const wyzieKey = { v: '' };
+// https://sub.wyzie.io/search?id=<imdb|tmdb>&season&episode&key — all languages (so translation can pick a source)
+async function wyzieSubs(type, id) {
+  if (!wyzieKey.v) return [];
+  const [base0, sn, ep] = String(id).split(':');
+  const mid = /^tt\d+$/.test(base0) ? base0 : /^tmdb:\d+$/.test(base0) ? base0.slice(5) : /^\d+$/.test(base0) ? base0 : null;
+  if (!mid) return [];
+  const q = [['id', mid], ...(sn && ep ? [['season', sn], ['episode', ep]] : []), ['key', wyzieKey.v]].map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&');
+  const j = await getJSON('https://sub.wyzie.io/search?' + q, 15000);
+  return (Array.isArray(j) ? j : []).filter((x) => x && x.url).map((x) => ({
+    id: 'wyzie-' + (x.id || x.url), url: x.url, lang: x.language || '', label: x.display || x.language || '',
+    hi: !!x.isHearingImpaired, format: x.format, downloads: x.downloadCount || 0,
+  }));
+}
 function keyedDefault(k) {
   const c = KEYED[k];
   return { transportUrl: 'keyed://' + k, keyed: k, core: true, disabled: true, id: c.id,
     manifest: { id: c.id, name: c.name, version: c.version, description: 'Subtitles (API key)',
-      resources: ['subtitles'], types: ['movie', 'series', 'anime'], idPrefixes: ['tt', 'kitsu'], catalogs: [] } };
+      resources: ['subtitles'], types: ['movie', 'series', 'anime'], idPrefixes: c.direct ? ['tt', 'tmdb'] : ['tt', 'kitsu'], catalogs: [] } };
 }
 const keyedBase = {}; // name -> configured base URL (set from SecureStore at start / on save)
 const b64url = (x) => {
@@ -47,12 +63,19 @@ const b64url = (x) => {
   return b.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 };
 export function keyedUrl(k, key) { const c = KEYED[k]; return `${c.host}/${b64url(`${key.trim()}/${c.langs}/${c.tail}`)}`; }
-export function setKeyedKey(k, key) { if (key) keyedBase[k] = keyedUrl(k, key); else delete keyedBase[k]; }
-export const hasKeyedKey = (k) => !!keyedBase[k];
+export function setKeyedKey(k, key) {
+  if (KEYED[k].direct) { wyzieKey.v = key ? key.trim() : ''; return; }
+  if (key) keyedBase[k] = keyedUrl(k, key); else delete keyedBase[k];
+}
+export const hasKeyedKey = (k) => (KEYED[k]?.direct ? !!wyzieKey.v : !!keyedBase[k]);
 // Checks the key the same way their configure pages do, then that the configured manifest loads.
 export async function validateKeyed(k, key) {
   const v = (key || '').trim(); if (!v || /[\s/]/.test(v)) return false;
   try {
+    if (k === 'wyzie') { // 401/403 = missing/invalid key; anything else answered by the API means the key is accepted
+      const r = await fetch(`https://sub.wyzie.io/search?id=tt1375666&key=${encodeURIComponent(v)}`);
+      return r.status !== 401 && r.status !== 403 && r.status < 500;
+    }
     if (k === 'subdl') {
       const r = await fetch(`https://api.subdl.com/api/v1/subtitles?api_key=${encodeURIComponent(v)}&film_name=Inception`);
       const j = await r.json().catch(() => ({}));
@@ -108,6 +131,7 @@ export const DEFAULT_ADDONS = [
   },
   keyedDefault('subdl'),
   keyedDefault('subsource'),
+  keyedDefault('wyzie'),
 ];
 // Keyless add-ons every install must have switched on (added and enabled once for existing users too).
 export const ENSURE_ON = ['org.stremio.opensubtitlesv3', 'com.stremio.torrentio.addon'];
@@ -164,7 +188,7 @@ function supports(addon, resource, type, id) {
   if (id && prefixes && prefixes.length && !prefixes.some((p) => id.startsWith(p))) return false;
   return true;
 }
-const active = (addons) => addons.filter((a) => !a.disabled && (!a.keyed || keyedBase[a.keyed]));
+const active = (addons) => addons.filter((a) => !a.disabled && (!a.keyed || hasKeyedKey(a.keyed)));
 
 export function catalogsOf(addons) {
   const out = [];
@@ -348,6 +372,7 @@ export async function getSubtitles(type, id, addons, langs, extra) {
   const ex = extra ? Object.entries(extra).filter(([, v]) => v != null && v !== '').map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).join('&') : '';
   await Promise.all(active(addons).filter((a) => supports(a, 'subtitles', type, id)).map(async (a) => {
     try {
+      if (a.keyed === 'wyzie') { for (const s of await wyzieSubs(type, id)) out.push({ ...s, addon: a.manifest.name }); return; }
       const j = await getJSON(`${base(a.transportUrl)}/subtitles/${type}/${encodeURIComponent(id)}${ex ? '/' + ex : ''}.json`);
       for (const s of j.subtitles || []) if (s.url) out.push({ ...s, addon: a.manifest.name });
     } catch {}

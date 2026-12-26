@@ -2,6 +2,7 @@
 
 ## 1.4.38 — 2026-12-26
 
+- addons: KEYED.wyzie (direct) — استدعاء https://sub.wyzie.io/search?id&season&episode&key مباشرة بكل اللغات، التحقق 401/403 = مفتاح غير صالح، idPrefixes tt/tmdb، المفتاح في SecureStore فقط.
 - vidapi.js: scanSeen في كل إطار (video، iframe كبير ≥50%×30%، تحقق Cloudflare، طلب m3u8/mpd) يرسل {k:'seen'} مرة واحدة؛ الجسر يمرّره.
 - player.js: onLoadEnd يبدأ مهلة grace لكل مزوّد؛ بلا أثر = تبديل «noplayer»؛ الأثر يعيد تشغيل مهلة 15 ث.
 - title: ضغطة مطوّلة (اهتزاز) على التشغيل/الحلقة تفتح قائمة المزوّدين في الوضع المباشر أو قائمة المصادر في غيره؛ session.manual يوقف التبديل التلقائي، والمشغّل يعرض رسالة فشل مع «جرّب التالي»/«انتظر».
