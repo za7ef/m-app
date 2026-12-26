@@ -600,10 +600,11 @@ export default function Player() {
 
         {!embedFailed ? (
           <View style={{ flex: 1 }}>
-          <WebView
+          {/* Mounted only once the first provider URL is known, and never remounted (no key change): on iOS, tearing a
+              WKWebView down while its navigation decision is still pending in JS is a native crash (1.4.30/1.4.31). */}
+          {embedSrc ? <WebView
             ref={webRef}
-            key={embedSrc || 'none'}
-            source={{ uri: embedSrc || 'about:blank' }}
+            source={{ uri: embedSrc }}
             style={{ flex: 1, backgroundColor: '#000' }}
             javaScriptEnabled
             domStorageEnabled
@@ -622,9 +623,10 @@ export default function Player() {
             injectedJavaScriptForMainFrameOnly={false}
             onMessage={onEmbedMessage}
             onShouldStartLoadWithRequest={(r) => (r.isTopFrame === false ? /^(https?:|about:|blob:|data:)/i.test(r.url || '') : isEmbedNav(r.url, provRef.current))}
-            onError={() => failRef.current?.('net')}
+            // -999 (cancelled) / 102 (frame load interrupted) fire on iOS when we switch the URL ourselves: not a failure
+            onError={(e) => { const c = e?.nativeEvent?.code; if (c === -999 || c === 102) return; failRef.current?.('net'); }}
             onHttpError={(event) => { if (event.nativeEvent.statusCode >= 400) failRef.current?.('http'); }}
-          />
+          /> : <View style={{ flex: 1, backgroundColor: '#000', alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator color="#fff" /></View>}
           <VidApiSubs ref={vaSubs} type={s.type} videoId={s.videoId} addons={addons} settings={settings} />
           </View>
         ) : (
