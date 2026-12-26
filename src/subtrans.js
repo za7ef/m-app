@@ -29,7 +29,7 @@ async function timedFetch(url, opts = {}, ms = 45000) {
 }
 
 // ---- Gemini ----
-async function geminiBatch(texts, lang, key) {
+async function geminiBatch(texts, lang, key, model) {
   const input = {};
   texts.forEach((t, i) => { input[String(i + 1)] = t; });
   const prompt = `You translate movie/TV subtitles into ${LANG_NAMES[lang] || lang}.
@@ -38,7 +38,7 @@ Input is a JSON object of numbered subtitle lines. Return ONLY a JSON object wit
 Keep the same number of line breaks (\\n) inside each value. Never merge, split, skip or add keys.
 
 ${JSON.stringify(input)}`;
-  const r = await timedFetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`, {
+  const r = await timedFetch(`https://generativelanguage.googleapis.com/v1beta/models/${model || GEMINI_MODEL}:generateContent`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
     body: JSON.stringify({
@@ -58,6 +58,25 @@ ${JSON.stringify(input)}`;
   let out;
   try { out = JSON.parse(txt.replace(/^```(?:json)?\s*|\s*```$/g, '')); } catch { throw new TransError('bad', 'not JSON'); }
   return texts.map((t, i) => (typeof out[String(i + 1)] === 'string' && out[String(i + 1)].trim() ? out[String(i + 1)] : null));
+}
+
+// Checks the user's key and picks a free Flash text model it can use (names change over time, so ask the API).
+// -> { ok: true, model } | { ok: false, code: 'key' | 'network' }
+const MODEL_PREF = ['gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+export async function validateGeminiKey(key) {
+  if (!key) return { ok: false, code: 'key' };
+  let r;
+  try { r = await timedFetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': key } }, 15000); }
+  catch { return { ok: false, code: 'network' }; }
+  if (r.status === 400 || r.status === 401 || r.status === 403) return { ok: false, code: 'key' };
+  if (!r.ok) return { ok: false, code: 'network' };
+  const j = await r.json().catch(() => null);
+  const names = (j?.models || []).filter((m) => (m.supportedGenerationMethods || []).includes('generateContent')).map((m) => String(m.name || '').replace(/^models\//, ''));
+  const model = MODEL_PREF.find((m) => names.includes(m))
+    || names.find((n) => /^gemini-[\d.]+-flash$/.test(n))
+    || names.find((n) => /flash/.test(n) && !/(image|tts|audio|live|preview|exp|thinking|embedding)/.test(n))
+    || GEMINI_MODEL;
+  return { ok: true, model };
 }
 
 // ---- Google Translate (no key) ----
@@ -83,7 +102,7 @@ async function googleBatch(texts, lang) {
 }
 
 // cues: [{start,end,text}], returns a controller. onUpdate(map index->text, {done,total}); onError(code) for UI.
-export function createTranslator({ cues, lang, engine, apiKey, cacheId, onUpdate, onError }) {
+export function createTranslator({ cues, lang, engine, apiKey, model, cacheId, onUpdate, onError }) {
   const size = BATCH[engine] || 25;
   const nb = Math.ceil(cues.length / size);
   const done = new Array(nb).fill(false);
@@ -120,7 +139,7 @@ export function createTranslator({ cues, lang, engine, apiKey, cacheId, onUpdate
       const from = b * size;
       const texts = cues.slice(from, from + size).map((c) => c.text);
       try {
-        const out = engine === 'gemini' ? await geminiBatch(texts, lang, apiKey) : await googleBatch(texts, lang);
+        const out = engine === 'gemini' ? await geminiBatch(texts, lang, apiKey, model) : await googleBatch(texts, lang);
         if (stopped) break;
         out.forEach((t, i) => { if (t) tr[from + i] = t; });
         done[b] = true;

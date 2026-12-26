@@ -417,7 +417,7 @@ async function translateSavedInner(id) {
   if (engine === 'gemini' && !st.geminiKey) return;
   const tr = await new Promise((resolve) => {
     let map = {};
-    const c = createTranslator({ cues, lang: app, engine, apiKey: st.geminiKey, cacheId: String(sub.id || sub.url),
+    const c = createTranslator({ cues, lang: app, engine, apiKey: st.geminiKey, model: st.geminiModel, cacheId: String(sub.id || sub.url),
       onUpdate: (m, p) => { map = m; if (p.total && p.done >= p.total) { c.stop(); resolve({ ...map, __complete: true }); } },
       onError: (e) => { if (e === 'key') { c.stop(); resolve(map); } } });
     c.focus(0);

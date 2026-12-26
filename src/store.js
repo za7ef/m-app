@@ -32,7 +32,7 @@ export const DEFAULT_SETTINGS = {
   subSize: 'medium', subColor: '#FFFFFF', subBg: 'dim', subFont: 'system', subShadow: true,
   dataUsage: 'auto', wifiOnly: false, playerEngine: 'auto', devTools: false,
   dlWifiOnly: true, // downloads wait for Wi-Fi
-  subTranslate: false, subTrEngine: 'auto', geminiKey: '', // subtitle translation (key: device-only, SecureStore)
+  subTranslate: false, subTrEngine: 'auto', geminiKey: '', geminiModel: '', // subtitle translation (key: device-only, SecureStore)
   torrentMode: 'off', debridProvider: 'realdebrid', debridToken: '', streamServer: '', directUploadKBps: 100, // torrent add-ons (device-only, never synced; token kept in SecureStore)
 };
 

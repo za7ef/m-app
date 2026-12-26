@@ -389,7 +389,7 @@ export default function Player() {
     if (!trWanted) return;
     if (s.offline?.tr && subSel === s.offline.sub) { setTrMap(s.offline.tr); setTrProg(null); return; } // saved with the download
     if (trEngine === 'gemini' && !settings.geminiKey) { setTrErr('noKey'); return; }
-    const ctl = createTranslator({ cues, lang: appLang, engine: trEngine, apiKey: settings.geminiKey, cacheId: subKeyOf(subSel),
+    const ctl = createTranslator({ cues, lang: appLang, engine: trEngine, apiKey: settings.geminiKey, model: settings.geminiModel, cacheId: subKeyOf(subSel),
       onUpdate: (m, p) => { if (mounted.current) { setTrMap(m); setTrProg(p); } }, onError: (e) => mounted.current && setTrErr(e) });
     trCtl.current = ctl;
     const p0 = curRef.current;

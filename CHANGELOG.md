@@ -1,5 +1,11 @@
 # سجل التغييرات / Changelog
 
+## 1.4.34 — 2026-12-26
+
+- VidApiSubs: «ترجمة Google» و«ترجمة Gemini» تحت قائمة الإضافات؛ bestEnglish (أكثر تنزيلًا إن وُجد، وإلا ترتيب الإضافة)؛ createTranslator مع cacheId لكل عنوان/حلقة؛ عرض trMap فور كل دفعة؛ شارة «جاري الترجمة… n%»؛ إعادة التركيز بعد القفز (>45 ث).
+- subtrans: validateGeminiKey يتحقق من المفتاح ويختار نموذج Flash المتاح عبر /v1beta/models (المفضّل gemini-2.5-flash)؛ المعامل model؛ إعداد geminiModel.
+- إدخال مفتاح Gemini داخل القائمة (SecureStore عبر geminiKey).
+
 ## 1.4.33 — 2026-12-26
 
 - HIDE_NATIVE_CUES_JS (كل الإطارات): فحص نص الصفحة (MutationObserver + كل ثانية) لعبارات الفشل كسطر كامل (Vidora «No streams found» و«couldn't find any working sources»، Viduki «Not Available»، BingeAPI «could not be found»، 404، no sources…) ثم رسالة fail؛ الجسر يمرّر fail من الإطارات الداخلية.
