@@ -1,5 +1,10 @@
 # سجل التغييرات / Changelog
 
+## 1.4.31 — 2026-12-26
+
+- المشغّل: قيد مخطط الإطارات الفرعية (https/about/blob/data) صار على iOS أيضًا بعد أن كان على Android فقط.
+- CI: IPA على macos-26-intel بسبب توقف طابور arm64.
+
 ## 1.4.30 — 2026-12-26
 
 - src/embeds.js: مزوّدو التضمين VidAPI (فحص مسبق 404) وVidora (TMDB فقط، startAt) وBingeAPI (أمر seek الموثّق بعد الجاهزية) وViduki (API 1)؛ ترتيب يبدأ بآخر مزوّد مستخدم؛ isEmbedNav لكل مزوّد.

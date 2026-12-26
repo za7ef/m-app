@@ -621,7 +621,7 @@ export default function Player() {
             injectedJavaScript={HIDE_NATIVE_CUES_JS}
             injectedJavaScriptForMainFrameOnly={false}
             onMessage={onEmbedMessage}
-            onShouldStartLoadWithRequest={(r) => (r.isTopFrame === false ? (Platform.OS !== 'android' || /^(https?:|about:|blob:|data:)/i.test(r.url || '')) : isEmbedNav(r.url, provRef.current))}
+            onShouldStartLoadWithRequest={(r) => (r.isTopFrame === false ? /^(https?:|about:|blob:|data:)/i.test(r.url || '') : isEmbedNav(r.url, provRef.current))}
             onError={() => failRef.current?.('net')}
             onHttpError={(event) => { if (event.nativeEvent.statusCode >= 400) failRef.current?.('http'); }}
           />

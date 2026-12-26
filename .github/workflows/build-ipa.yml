@@ -10,9 +10,9 @@ permissions:
 
 jobs:
   ios:
-    # Apple Silicon (arm64) runner: Xcode 26.6 is the default on macos-26 (runner image 20261215).
-    # Fallback if arm64 has no capacity: macos-26-intel (same Xcode, about 2x slower).
-    runs-on: macos-26
+    # Intel runner (Xcode 26.6): the arm64 macos-26 queue stalled for 1.4.30.
+    # arm64 alternative when it has capacity: runs-on: macos-26 (same Xcode, faster).
+    runs-on: macos-26-intel
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
