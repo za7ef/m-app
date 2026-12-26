@@ -175,3 +175,9 @@ export async function translateTitles(list, lang) {
     AsyncStorage.setItem(TR, JSON.stringify(trMap)).catch(() => {});
   } finally { trBusy.delete(lang); }
 }
+
+// ---- captions choice for the feed (kept on the device): {mode:'auto'|'off'|'track'|'tr', code, to, size}
+const CCK = 'shorts.cc.v1';
+export const ccPref = { v: { mode: 'auto' } };
+AsyncStorage.getItem(CCK).then((x) => { try { const p = JSON.parse(x || 'null'); if (p && p.mode) ccPref.v = p; } catch {} }).catch(() => {});
+export function setCcPref(p) { ccPref.v = p; AsyncStorage.setItem(CCK, JSON.stringify(p)).catch(() => {}); }

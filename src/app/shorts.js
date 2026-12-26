@@ -1,7 +1,7 @@
 // «شورتس» feed: full-screen vertical pager of whole stories. Snap paging, at most 3 players alive (current, next,
 // previous; the rest show their thumbnail), the thumbnail stays until the player is really playing.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, FlatList, StyleSheet, ActivityIndicator, Pressable, Share, AppState } from 'react-native';
+import { View, FlatList, StyleSheet, ActivityIndicator, Pressable, Share, AppState, TextInput, ScrollView } from 'react-native';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -11,7 +11,7 @@ import { Txt, Row, Press, Glass } from '../components/ui';
 import { Sheet } from '../components/PlayerSheet';
 import YtShort from '../components/YtShort';
 import ShortsTabs from '../components/ShortsTabs';
-import { toggleFollow, followedList, avatarOf, onAvatars, loadAvatars, titleOf, onTitles, translateTitles, likedList, seriesOf, loadShorts, shortsState, onShortsState, setProgress, toggleLike, toggleSaved, continueList, savedList, genreLabel } from '../shorts';
+import { ccPref, setCcPref, toggleFollow, followedList, avatarOf, onAvatars, loadAvatars, titleOf, onTitles, translateTitles, likedList, seriesOf, loadShorts, shortsState, onShortsState, setProgress, toggleLike, toggleSaved, continueList, savedList, genreLabel } from '../shorts';
 import { t, getLang, isRTL } from '../i18n';
 
 const VIEW = { itemVisiblePercentThreshold: 60 };
@@ -123,6 +123,8 @@ const Story = React.memo(function Story({ v: v0, h, lang, title, av, live, activ
   const series = useMemo(() => seriesOf(v0), [v0]);
   const [ep, setEp] = useState(() => Math.max(0, series.episodes.findIndex((e) => e.id === v0.id)));
   const [epsOpen, setEpsOpen] = useState(false);
+  const [ccOpen, setCcOpen] = useState(false);
+  const [ccInfo, setCcInfo] = useState(null);
   const v = useMemo(() => ({ ...v0, id: series.episodes[ep].id, title: series.episodes.length > 1 ? series.episodes[ep].title || v0.title : v0.title }), [v0, series, ep]);
   const insets = useSafeAreaInsets();
   const yt = useRef(null);
@@ -147,6 +149,7 @@ const Story = React.memo(function Story({ v: v0, h, lang, title, av, live, activ
       if (!v0.epOf && ep + 1 < series.episodes.length) { setShown(false); setPos({ t: 0, d: 0 }); setEp(ep + 1); } else onEnd && onEnd();
     }
     if (m.forcedMute) { setMuted(true); soundOn.v = false; }
+    if (m.ccInfo) setCcInfo(m.ccInfo);
     if (m.err != null) setErr(m.err);
     if (m.t != null) {
       setPos({ t: m.t, d: m.d || 0 });
@@ -163,7 +166,7 @@ const Story = React.memo(function Story({ v: v0, h, lang, title, av, live, activ
       {/* full-bleed (TikTok style): the player fills the screen behind our tabs, rail and info. YouTube's own
           labels/logo stay visible (not covered on purpose; small overlap accepted). Black until it plays. */}
       {live && !err ? <View style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, opacity: shown ? 1 : 0 }} pointerEvents="none">
-        <YtShort key={v.id} ref={yt} id={v.id} start={start} lang={lang} muted={!soundOn.v} onMsg={onMsg} />
+        <YtShort key={v.id} ref={yt} id={v.id} start={start} lang={lang} muted={!soundOn.v} ccPref={ccPref.v} onMsg={onMsg} />
       </View> : null}
       <Pressable style={StyleSheet.absoluteFill} onPress={tap} />
       {!playing && shown && !err ? <View style={s.center2} pointerEvents="none"><Ionicons name="play" size={64} color="rgba(255,255,255,0.85)" /></View> : null}
@@ -187,6 +190,7 @@ const Story = React.memo(function Story({ v: v0, h, lang, title, av, live, activ
         <SideBtn icon="albums" label={t('shSimilar')} onPress={onSimilar} />
         <SideBtn icon="bookmark" color={saved ? '#ffcc00' : '#fff'} label={t('myList')} onPress={() => toggleSaved(v)} />
         <SideBtn icon="arrow-redo" label={t('shShare')} onPress={() => Share.share({ message: v.title + '\nhttps://youtu.be/' + v.id }).catch(() => {})} />
+        <SideBtn icon="text" label={t('shCC')} onPress={() => { setCcInfo(null); setCcOpen(true); yt.current?.cmd('ccInfo'); }} />
       </View>
       {/* bottom info */}
       <View style={{ position: 'absolute', left: 16, right: 16, bottom: insets.bottom + 36 }} pointerEvents="box-none">
@@ -225,6 +229,9 @@ const Story = React.memo(function Story({ v: v0, h, lang, title, av, live, activ
         })}
         {series.episodes.length === 1 ? <Txt size={12} style={{ color: '#aaa', paddingHorizontal: 18, paddingTop: 4, paddingBottom: 8 }}>{t('shFullStory')}</Txt> : null}
       </Sheet>
+      <CcSheet visible={ccOpen} info={ccInfo} lang={lang} onClose={() => setCcOpen(false)}
+        onPick={(p) => { const keep = ccPref.v.size; setCcPref({ ...p, ...(keep != null ? { size: keep } : {}) }); yt.current?.cmd('cc', ccPref.v); setCcOpen(false); }}
+        onSize={(n) => { setCcPref({ ...ccPref.v, size: n }); yt.current?.cmd('ccSize', n); }} />
       {/* progress (tap to seek) */}
       <Pressable onLayout={(e) => setBarW(e.nativeEvent.layout.width || 1)} hitSlop={{ top: 14, bottom: 10 }}
         onPress={(e) => { if (pos.d) { let f = e.nativeEvent.locationX / barW; if (isRTL()) f = 1 - f; yt.current?.cmd('seek', Math.max(0, Math.min(1, f)) * pos.d); } }}
@@ -234,6 +241,45 @@ const Story = React.memo(function Story({ v: v0, h, lang, title, av, live, activ
     </View>
   );
 });
+
+function CcSheet({ visible, info, lang, onClose, onPick, onSize }) {
+  const [q, setQ] = useState('');
+  const [size, setSize] = useState(ccPref.v.size ?? 0);
+  const p = ccPref.v;
+  const Opt = ({ on, label, sub, onPress }) => (
+    <Pressable onPress={onPress} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 11, paddingHorizontal: 18, gap: 10 }}>
+      <Ionicons name={on ? 'radio-button-on' : 'radio-button-off'} size={20} color={on ? '#e52b24' : '#888'} />
+      <View style={{ flex: 1 }}><Txt size={15} style={{ color: '#fff' }}>{label}</Txt>{sub ? <Txt size={12} style={{ color: '#999' }}>{sub}</Txt> : null}</View>
+    </Pressable>
+  );
+  const src = info?.tracks?.find((x) => x.tr) || info?.tracks?.[0];
+  const langs = (info?.langs || []).filter((l) => !q || (l.name + ' ' + l.code).toLowerCase().includes(q.toLowerCase()));
+  return (
+    <Sheet visible={visible} onClose={onClose} header={<Txt bold style={{ color: '#fff', paddingHorizontal: 18, paddingVertical: 8 }}>{t('shCC')}</Txt>}>
+      <Opt on={p.mode === 'off'} label={t('shCcOff')} onPress={() => onPick({ mode: 'off' })} />
+      <Opt on={p.mode === 'auto'} label={t('shCcAuto')} onPress={() => onPick({ mode: 'auto' })} />
+      {!info ? <ActivityIndicator color="#fff" style={{ marginVertical: 14 }} /> : null}
+      {info && !info.tracks.length ? <Txt size={13} style={{ color: '#999', paddingHorizontal: 18, paddingVertical: 8 }}>{t('shCcNone')}</Txt> : null}
+      {info?.tracks?.length ? <Txt size={12} bold style={{ color: '#999', paddingHorizontal: 18, paddingTop: 10 }}>{t('shCcOriginal')}</Txt> : null}
+      {(info?.tracks || []).map((tr) => <Opt key={tr.code + tr.kind} on={p.mode === 'track' && p.code === tr.code} label={tr.name} sub={tr.kind === 'asr' ? t('shCcAsr') : null} onPress={() => onPick({ mode: 'track', code: tr.code })} />)}
+      {/* caption size (YouTube's fontSize option: -1 … 3) */}
+      <Txt size={12} bold style={{ color: '#999', paddingHorizontal: 18, paddingTop: 14 }}>{t('shCcSize')}</Txt>
+      <Row gap={8} style={{ paddingHorizontal: 18, paddingVertical: 8 }}>
+        {[-1, 0, 1, 2, 3].map((n) => (
+          <Pressable key={n} onPress={() => { setSize(n); onSize(n); }} style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 10, backgroundColor: size === n ? '#fff' : 'rgba(255,255,255,0.12)' }}>
+            <Txt size={11 + (n + 1) * 2} bold style={{ color: size === n ? '#000' : '#fff' }}>A</Txt>
+          </Pressable>
+        ))}
+      </Row>
+      {src && info?.langs?.length ? <>
+        <Txt size={12} bold style={{ color: '#999', paddingHorizontal: 18, paddingTop: 14 }}>{t('shCcTranslate')}</Txt>
+        <TextInput value={q} onChangeText={setQ} placeholder={t('shCcSearch')} placeholderTextColor="#777"
+          style={{ marginHorizontal: 18, marginVertical: 8, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 10, backgroundColor: 'rgba(255,255,255,0.1)', color: '#fff', textAlign: 'right' }} />
+        {langs.slice(0, 120).map((l) => <Opt key={l.code} on={p.mode === 'tr' && p.to === l.code} label={l.name} onPress={() => onPick({ mode: 'tr', code: src.code, to: l.code })} />)}
+      </> : null}
+    </Sheet>
+  );
+}
 
 function SideBtn({ icon, label, onPress, color = '#fff' }) {
   return (
