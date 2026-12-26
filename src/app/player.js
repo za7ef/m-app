@@ -90,7 +90,7 @@ export default function Player() {
   };
   const armFail = useCallback(() => {
     clearTimeout(failTimer.current);
-    failTimer.current = setTimeout(() => failRef.current?.('timeout'), 8000); // no playback event within ~8 s (a touch restarts it)
+    failTimer.current = setTimeout(() => failRef.current?.('timeout'), 15000); // no playback event within ~15 s (a touch restarts it)
   }, []);
   const failRef = useRef(null);
   const openProvider = useCallback(async (startIdx, at, announce) => {
