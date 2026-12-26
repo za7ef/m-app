@@ -93,6 +93,7 @@ export default function Player() {
     failTimer.current = setTimeout(() => failRef.current?.('timeout'), 15000); // no playback event within ~15 s (a touch restarts it)
   }, []);
   const failRef = useRef(null);
+  const [manualFail, setManualFail] = useState(null); // a source picked by hand failed: offer the next one instead of switching
   const seenRef = useRef(false);
   // page finished loading: no player sign within the provider's grace -> switch now; a sign (re)arms the 15 s wait
   const onEmbedLoadEnd = useCallback(() => {
@@ -111,7 +112,10 @@ export default function Player() {
       if (!url) continue;
       const p = providerById(id);
       if (announce) showToast(`جاري التبديل إلى ${p?.name || id}…`);
-      if (p?.precheck && !(await precheck(url))) continue; // VidAPI: 404 = not in its library
+      if (p?.precheck && !(await precheck(url))) { // VidAPI: 404 = not in its library
+        if (s.manual) { if (!mounted.current) return; setProv(id); provRef.current = id; setManualFail('nf'); return; } // picked by hand: say so, don't move on
+        continue;
+      }
       if (!mounted.current) return;
       seekSent.current = false; seenRef.current = false; setHasClock(false); setEmbedFailed(false);
       setProv(id); provRef.current = id; setEmbedSrc(url); armFail();
@@ -122,6 +126,7 @@ export default function Player() {
   }, [s.embedUrl, armFail]);
   const failNow = useCallback((why) => {
     clearTimeout(failTimer.current);
+    if (s.manual) { setManualFail(why || 'fail'); return; }
     const chain = s.embedChain?.length ? s.embedChain : ['vidapi'];
     openProvider(Math.max(0, chain.indexOf(provRef.current)), lastPosRef.current || s.startAt || 0, true);
   }, [openProvider]);
@@ -132,6 +137,11 @@ export default function Player() {
     openProvider(0, s.startAt || 0, false);
     return () => { clearTimeout(failTimer.current); clearTimeout(toastTimer.current); };
   }, [s.embedUrl]);
+  const tryNextManual = () => {
+    setManualFail(null);
+    const chain = s.embedChain?.length ? s.embedChain : ['vidapi'];
+    openProvider(Math.max(0, chain.indexOf(provRef.current)), lastPosRef.current || s.startAt || 0, true);
+  };
   const retryAll = () => { triedRef.current = new Set(); openProvider(0, lastPosRef.current || s.startAt || 0, false); };
   const reloadEmbed = useCallback(() => {
     if (!s.embedUrl) return;
@@ -675,6 +685,17 @@ export default function Player() {
         {toast ? (
           <View pointerEvents="none" style={{ position: 'absolute', zIndex: 60, elevation: 60, top: btnTop + 48, alignSelf: 'center', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 16, backgroundColor: 'rgba(0,0,0,0.7)' }}>
             <Txt style={{ color: '#fff', fontSize: 13 }}>{toast}</Txt>
+          </View>
+        ) : null}
+        {manualFail && !hasClock ? (
+          <View style={{ position: 'absolute', zIndex: 61, elevation: 61, top: btnTop + 48, alignSelf: 'center', maxWidth: 360, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 16, backgroundColor: 'rgba(0,0,0,0.82)' }}>
+            <Txt style={{ color: '#fff', fontSize: 13, textAlign: 'center' }}>{t('manualFail', { p: providerById(prov)?.name || prov })}</Txt>
+            <Row gap={10} style={{ marginTop: 8, justifyContent: 'center' }}>
+              {(s.embedChain || []).some((id) => !triedRef.current.has(id)) ? (
+                <Pressable onPress={tryNextManual} style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 12, backgroundColor: '#e52b24' }}><Txt bold size={13} style={{ color: '#fff' }}>{t('tryNextSource')}</Txt></Pressable>
+              ) : null}
+              <Pressable onPress={() => setManualFail(null)} style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.15)' }}><Txt size={13} style={{ color: '#fff' }}>{t('keepWaiting')}</Txt></Pressable>
+            </Row>
           </View>
         ) : null}
         {hasClock && !embedFailed ? <Animated.View style={[{ position: 'absolute', zIndex: 50, elevation: 50, top: btnTop, right: Math.max(insets.right, 8) + 52 }, backSt]}>

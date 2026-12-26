@@ -31,6 +31,24 @@ async function timedFetch(url, opts = {}, ms = 45000) {
 }
 
 // ---- Gemini ----
+// Thinking off as far as each generation allows: 2.x takes thinkingBudget:0, 3.x rejects it (400) and takes
+// thinkingLevel:'minimal'. Shared by the probe and real requests so a model that passes the probe also translates.
+const thinkCfg = (model) => (/^gemini-2\./.test(model || '') ? { thinkingBudget: 0 } : /^gemini-3/.test(model || '') ? { thinkingLevel: 'minimal' } : null);
+async function geminiCall(key, model, contents, gen) { // POST generateContent; a 400 about thinking -> once more without it
+  const send = (withThink) => {
+    const tc = withThink ? thinkCfg(model) : null;
+    return timedFetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+      body: JSON.stringify({ contents, generationConfig: { ...gen, ...(tc ? { thinkingConfig: tc } : {}) } }),
+    }, gen.maxOutputTokens ? 15000 : 45000);
+  };
+  let r = await send(true);
+  if (r.status === 400 && thinkCfg(model)) {
+    const body = await r.clone().text().catch(() => '');
+    if (/thinking/i.test(body)) r = await send(false);
+  }
+  return r;
+}
 async function geminiBatch(texts, lang, key, model) {
   const input = {};
   texts.forEach((t, i) => { input[String(i + 1)] = t; });
@@ -40,14 +58,7 @@ Input is a JSON object of numbered subtitle lines. Return ONLY a JSON object wit
 Keep the same number of line breaks (\\n) inside each value. Never merge, split, skip or add keys.
 
 ${JSON.stringify(input)}`;
-  const r = await timedFetch(`https://generativelanguage.googleapis.com/v1beta/models/${model || GEMINI_MODEL}:generateContent`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-    body: JSON.stringify({
-      contents: [{ role: 'user', parts: [{ text: prompt }] }],
-      generationConfig: { temperature: 0.3, responseMimeType: 'application/json', thinkingConfig: { thinkingBudget: 0 } },
-    }),
-  });
+  const r = await geminiCall(key, model || GEMINI_MODEL, [{ role: 'user', parts: [{ text: prompt }] }], { temperature: 0.3, responseMimeType: 'application/json' });
   if (r.status === 429) throw new TransError('rate');
   if (r.status === 404) throw new TransError('model', 'HTTP 404'); // model retired / not offered to this key: re-pick
   if (r.status === 400 || r.status === 401 || r.status === 403) {
@@ -71,10 +82,7 @@ const MODEL_PREF = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-flash-l
 async function probeModel(key, model) { // -> 'ok' | 'model' | 'key' | 'rate' | 'network'
   let r;
   try {
-    r = await timedFetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'Reply with: ok' }] }], generationConfig: { maxOutputTokens: 5 } }),
-    }, 15000);
+    r = await geminiCall(key, model, [{ role: 'user', parts: [{ text: 'Reply with: ok' }] }], { temperature: 0.3, responseMimeType: 'application/json', maxOutputTokens: 16 });
   } catch { return 'network'; }
   if (r.ok) return 'ok';
   if (r.status === 429) return 'rate'; // the model exists; the key is just busy

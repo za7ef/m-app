@@ -85,7 +85,7 @@ export function Press({ onPress, onLongPress, style, children, scale = 0.96, dis
   );
 }
 
-export function Btn({ title, icon, onPress, kind = 'primary', style, small, disabled, loading }) {
+export function Btn({ title, icon, onPress, onLongPress, kind = 'primary', style, small, disabled, loading }) {
   const th = useTheme();
   const primary = kind === 'primary';
   const light = kind === 'light';
@@ -97,7 +97,7 @@ export function Btn({ title, icon, onPress, kind = 'primary', style, small, disa
     </Row>
   );
   return (
-    <Press onPress={onPress} style={style} disabled={disabled}>
+    <Press onPress={onPress} onLongPress={onLongPress} style={style} disabled={disabled}>
       {primary ? <View style={{ backgroundColor: th.accent, borderRadius: 14 }}>{inner}</View>
         : light ? <View style={{ backgroundColor: '#fff', borderRadius: 14 }}>{inner}</View>
         : <Glass radius={14} interactive>{inner}</Glass>}

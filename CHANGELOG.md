@@ -4,6 +4,8 @@
 
 - vidapi.js: scanSeen في كل إطار (video، iframe كبير ≥50%×30%، تحقق Cloudflare، طلب m3u8/mpd) يرسل {k:'seen'} مرة واحدة؛ الجسر يمرّره.
 - player.js: onLoadEnd يبدأ مهلة grace لكل مزوّد؛ بلا أثر = تبديل «noplayer»؛ الأثر يعيد تشغيل مهلة 15 ث.
+- title: ضغطة مطوّلة (اهتزاز) على التشغيل/الحلقة تفتح قائمة المزوّدين في الوضع المباشر أو قائمة المصادر في غيره؛ session.manual يوقف التبديل التلقائي، والمشغّل يعرض رسالة فشل مع «جرّب التالي»/«انتظر».
+- subtrans: geminiCall مشترك بين الفحص والترجمة؛ thinkingBudget:0 لـ 2.x وthinkingLevel:'minimal' لـ 3.x؛ 400 يذكر thinking = إعادة بدون thinkingConfig.
 - embeds.js: grace مقاس — VidAPI 2.5 ث، Vidora 2.5 ث، BingeAPI 3.5 ث، Viduki 4.5 ث.
 
 ## 1.4.37 — 2026-12-26

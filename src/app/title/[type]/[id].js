@@ -22,7 +22,9 @@ import Trailer, { MuteButton, trailerIdOf } from '../../../components/Trailer';
 import { localizeMeta, localizeEpisodes, translate } from '../../../localize';
 import { DlButton, SourcePicker, SeasonSheet, startDownload, pct } from '../../../components/Downloads';
 import { useDownloads, offlineSession } from '../../../downloads';
-import { providerOrder, providerById } from '../../../embeds';
+import { providerOrder, providerById, PROVIDERS } from '../../../embeds';
+import * as Haptics from 'expo-haptics';
+import { Sheet } from '../../../components/PlayerSheet';
 import { tmdbOf } from '../../../tmdb';
 
 const FILL = { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 };
@@ -169,7 +171,7 @@ function TitleInner() {
   // One request at a time: a newer tap cancels the older one so a late empty answer can't overwrite good results.
   const reqRef = useRef(0);
   const streamAbort = useRef(null);
-  const openSources = async (video, auto) => {
+  const openSources = async (video, auto, pick) => { // pick: provider id chosen by hand (long-press sheet)
     const vid = video ? video.id : metaId;
     if (dls[vid]?.status === 'done' && await playOffline(video)) return; // downloaded: play from the device
 
@@ -185,7 +187,8 @@ function TitleInner() {
       const watchedItem = watched[vid] || (pr && pr.videoId === vid ? pr : null);
       const resumeAt = settings.resume && watchedItem && watchedItem.pos < (watchedItem.dur || 1) * 0.95 ? watchedItem.pos : 0;
       const embedCtx = { type, imdb, tmdb, season: video?.season, episode: video?.episode || video?.number, lang: settings.subLang };
-      const embedChain = providerOrder(watchedItem?.source?.provider).filter((id) => providerById(id).build({ ...embedCtx, startAt: 0 }));
+      const embedChain = providerOrder(pick || watchedItem?.source?.provider).filter((id) => providerById(id).build({ ...embedCtx, startAt: 0 }));
+      if (pick && embedChain[0] !== pick) { Alert.alert(t('playError'), t('srcNotForTitle')); return; }
       const embedUrl = embedChain.length ? providerById(embedChain[0]).build({ ...embedCtx, startAt: resumeAt }) : null;
       if (!embedUrl) {
         Alert.alert(t('playError'), 'تعذّر تحديد معرّف IMDb أو TMDB صالح لهذا المحتوى.');
@@ -199,7 +202,7 @@ function TitleInner() {
         metaId, type, videoId: video ? video.id : metaId, season: video?.season,
         episode: video?.episode || video?.number, poster: meta?.poster,
         background: meta?.background, thumb: video?.thumbnail, startAt: resumeAt,
-        embedCtx, embedChain, source: { provider: embedChain[0] }, episodes: isSeries ? episodes : null,
+        embedCtx, embedChain, manual: !!pick, source: { provider: embedChain[0] }, episodes: isSeries ? episodes : null,
         next: null,
       });
       router.push('/player');
@@ -250,6 +253,15 @@ function TitleInner() {
       if (fs.direct.length) play(pickBest(fs.direct), video);
       else if (fs.torrents.length && torrentReady(settings)) { done = true; playTorrent(sortTorrents(fs.torrents)[0], video); }
     }
+  };
+
+  // Long-press on play / an episode: choose the source by hand. Direct mode: a sheet of providers; other modes: the
+  // stream list (torrents and links) instead of auto-picking.
+  const [provPick, setProvPick] = useState(null); // { video } | null
+  const longPlay = (video) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    if (settings.torrentMode === 'vidapi') setProvPick({ video });
+    else openSources(video, false);
   };
 
   // Torrent source → resolve to a direct URL (debrid / streaming server) → play.
@@ -372,7 +384,8 @@ function TitleInner() {
             onPress={() => {
               if (isSeries) openSources((pr && meta.videos.find((x) => x.id === pr.videoId)) || episodes[0], true);
               else openSources(null, true);
-            }} />
+            }}
+            onLongPress={() => longPlay(isSeries ? ((pr && meta.videos.find((x) => x.id === pr.videoId)) || episodes[0]) : null)} />
           {pr ? (
             <View style={[styles.prTrack, { backgroundColor: th.line }]}><View style={{ height: 3, width: `${(pr.pos / (pr.dur || 1)) * 100}%`, backgroundColor: th.accent }} /></View>
           ) : null}
@@ -423,7 +436,7 @@ function TitleInner() {
             </View>
             {episodes.slice(0, epLimit).map((v, i) => (
               <Animated.View key={v.id} entering={FadeIn.delay(Math.min(i, 10) * 30)}>
-                <Press scale={0.98} onPress={() => openSources(v, false)}>
+                <Press scale={0.98} onPress={() => openSources(v, false)} onLongPress={() => longPlay(v)}>
                   <Row gap={12} center={false} style={{ paddingHorizontal: 16, paddingVertical: 10 }}>
                     <View style={{ width: W * 0.34, height: W * 0.2, borderRadius: 8, overflow: 'hidden', backgroundColor: th.card, alignItems: 'center', justifyContent: 'center' }}>
                       {v.thumbnail ? <Image source={{ uri: v.thumbnail }} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} /> : null}
@@ -454,6 +467,15 @@ function TitleInner() {
           title={dlPick.video ? `${dlPick.video.episode || dlPick.video.number}. ${epTitle(dlPick.video)}` : (loc?.name || meta.name)}
           onClose={() => setDlPick(null)}
           onPick={async (src) => { const v = dlPick.video; setDlPick(null); await startDownload(makeItem(v, src)); }} />
+      ) : null}
+      {provPick ? (
+        <Sheet visible onClose={() => setProvPick(null)} header={<Txt bold style={{ color: '#fff', paddingHorizontal: 18, paddingVertical: 8 }}>{t('pickSource')}</Txt>}>
+          {PROVIDERS.map((pv) => (
+            <Press key={pv.id} onPress={() => { const v = provPick.video; setProvPick(null); openSources(v, false, pv.id); }} style={{ paddingVertical: 13, paddingHorizontal: 18 }}>
+              <Row gap={10}><Ionicons name="play-circle-outline" size={22} color="#fff" /><Txt size={16} style={{ color: '#fff', flex: 1 }}>{pv.name}</Txt></Row>
+            </Press>
+          ))}
+        </Sheet>
       ) : null}
       {isSeries && seasonDl ? (
         <SeasonSheet visible onClose={() => setSeasonDl(false)} meta={meta} type={type} addons={addons} seasons={seasons} initialSeason={season}
