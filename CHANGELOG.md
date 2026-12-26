@@ -1,5 +1,10 @@
 # سجل التغييرات / Changelog
 
+## 1.4.33 — 2026-12-26
+
+- HIDE_NATIVE_CUES_JS (كل الإطارات): فحص نص الصفحة (MutationObserver + كل ثانية) لعبارات الفشل كسطر كامل (Vidora «No streams found» و«couldn't find any working sources»، Viduki «Not Available»، BingeAPI «could not be found»، 404، no sources…) ثم رسالة fail؛ الجسر يمرّر fail من الإطارات الداخلية.
+- مهلة الصفحة الصامتة 8 ث بدل 20 ث.
+
 ## 1.4.32 — 2026-12-26
 
 - المشغّل (iOS): يُركَّب WebView بعد معرفة رابط أول مزوّد ولا يُعاد تركيبه بتغيير key؛ كان يبدأ بـabout:blank (خارج originWhitelist) ثم يُهدم أثناء قرار تنقّل معلّق، وهو انهيار أصلي في WKWebView.

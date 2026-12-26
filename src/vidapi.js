@@ -36,7 +36,7 @@ export const VIDAPI_BRIDGE_JS = `(function(){
   window.addEventListener('message', function(e){
     var d = e.data;
     if (typeof d === 'string') { try { d = JSON.parse(d); } catch (x) { return; } }
-    if (d && d.__sahraObj && (d.__sahraObj.k === 'dbg' || d.__sahraObj.k === 'bar')) { send(d.__sahraObj); return; }
+    if (d && d.__sahraObj && (d.__sahraObj.k === 'dbg' || d.__sahraObj.k === 'bar' || d.__sahraObj.k === 'fail')) { send(d.__sahraObj); return; }
     if (d && (d.__sahra === 'touch' || d.__sahra === 'swipeDown' || d.__sahra === 'rotate')) { send({ k: d.__sahra }); return; }
     if (!d || typeof d !== 'object') return;
     // VidAPI {player_status, player_progress, player_duration} and Vidora {event, currentTime, duration}
@@ -244,4 +244,24 @@ export const HIDE_NATIVE_CUES_JS = `(function(){
   window.addEventListener('resize', function(){ setTimeout(function(){ base = null; barY = null; rules = null; place(true); }, 300); });
   try { new MutationObserver(soon).observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style', 'data-controls', 'hidden'], subtree: true }); } catch (e) {}
   setInterval(function(){ place(); }, 250);
+
+  // The provider's own "not available" page (read-only text check, any frame): tell the app at once so it switches.
+  // Vidora: "No streams found." / "We couldn't find any working sources…"; Viduki: "Not Available";
+  // BingeAPI: "This movie could not be found." Whole short lines only, so a single server's "Unavailable" tag
+  // while the player is still trying others does not count.
+  var FAIL = [/^no streams? found\\.?$/i, /couldn['\\u2019]t find (any|a) working sources?/i, /^not available\\.?$/i,
+    /^media not found\\.?$/i, /(movie|title|episode|show) (could not|couldn['\\u2019]t) be found/i, /^(this )?episode (is )?not available/i,
+    /^no (streaming )?sources? (found|available|yet)/i, /^404( not found)?$/i, /all servers (have )?failed/i];
+  var failSent = false;
+  function scanFail(){
+    if (failSent || !document.body) return;
+    var lines = String(document.body.innerText || '').split(/\\n+/);
+    for (var i = 0; i < lines.length && i < 400; i++) {
+      var l = lines[i].trim(); if (!l || l.length > 160) continue;
+      for (var j = 0; j < FAIL.length; j++) if (FAIL[j].test(l)) { failSent = true; sig2({ k: 'fail', why: l.slice(0, 80) }); return; }
+    }
+  }
+  var fq = false;
+  try { new MutationObserver(function(){ if (fq) return; fq = true; setTimeout(function(){ fq = false; scanFail(); }, 300); }).observe(document.documentElement, { childList: true, subtree: true, characterData: true }); } catch (e) {}
+  setInterval(scanFail, 1000);
 })(); true;`;
