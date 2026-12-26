@@ -4,14 +4,14 @@
 // then what's behind. focus(pos) after a seek re-orders the queue. Finished batches are cached on the device.
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-export const GEMINI_MODEL = 'gemini-2.5-flash';
+export const GEMINI_MODEL = 'gemini-3.5-flash-lite';
 const LANG_NAMES = { ar: 'Arabic (natural Modern Standard Arabic, as used in professional subtitles)', en: 'English' };
 const BATCH = { gemini: 60, google: 100 };
 const GOOGLE_CHARS = 4500; // per request (gtx rejects or throttles larger bodies)
 const GOOGLE_GAP = 1500; // ms between Google requests
 
 export class TransError extends Error {
-  constructor(code, msg) { super(msg || code); this.code = code; } // key | rate | network | bad
+  constructor(code, msg) { super(msg || code); this.code = code; } // key | rate | network | bad | model
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -49,8 +49,10 @@ ${JSON.stringify(input)}`;
     }),
   });
   if (r.status === 429) throw new TransError('rate');
+  if (r.status === 404) throw new TransError('model', 'HTTP 404'); // model retired / not offered to this key: re-pick
   if (r.status === 400 || r.status === 401 || r.status === 403) {
     const body = await r.text().catch(() => '');
+    if (/no longer available|not found|is not supported/i.test(body)) throw new TransError('model', body.slice(0, 160));
     if (/API_KEY|api key|PERMISSION_DENIED|UNAUTHENTICATED/i.test(body) || r.status !== 400) throw new TransError('key', body.slice(0, 160));
     throw new TransError('bad', body.slice(0, 160));
   }
@@ -64,8 +66,25 @@ ${JSON.stringify(input)}`;
 
 // Checks the user's key and picks a free Flash text model it can use (names change over time, so ask the API).
 // -> { ok: true, model } | { ok: false, code: 'key' | 'network' }
-const MODEL_PREF = ['gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
-export async function validateGeminiKey(key) {
+const MODEL_PREF = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-flash-lite-latest', 'gemini-flash-latest'];
+// A model can be listed by /models yet answer 404 for new keys, so each candidate is probed with a tiny request.
+async function probeModel(key, model) { // -> 'ok' | 'model' | 'key' | 'rate' | 'network'
+  let r;
+  try {
+    r = await timedFetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'Reply with: ok' }] }], generationConfig: { maxOutputTokens: 5 } }),
+    }, 15000);
+  } catch { return 'network'; }
+  if (r.ok) return 'ok';
+  if (r.status === 429) return 'rate'; // the model exists; the key is just busy
+  const body = await r.text().catch(() => '');
+  if (r.status === 404 || /no longer available|not found|is not supported/i.test(body)) return 'model';
+  if (r.status === 401 || r.status === 403 || /API_KEY|api key|PERMISSION_DENIED|UNAUTHENTICATED/i.test(body)) return 'key';
+  return 'model';
+}
+// -> { ok: true, model } | { ok: false, code: 'key' | 'network' | 'model' }. skip: models already known to fail.
+export async function validateGeminiKey(key, skip = []) {
   if (!key) return { ok: false, code: 'key' };
   let r;
   try { r = await timedFetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': key } }, 15000); }
@@ -74,11 +93,15 @@ export async function validateGeminiKey(key) {
   if (!r.ok) return { ok: false, code: 'network' };
   const j = await r.json().catch(() => null);
   const names = (j?.models || []).filter((m) => (m.supportedGenerationMethods || []).includes('generateContent')).map((m) => String(m.name || '').replace(/^models\//, ''));
-  const model = MODEL_PREF.find((m) => names.includes(m))
-    || names.find((n) => /^gemini-[\d.]+-flash$/.test(n))
-    || names.find((n) => /flash/.test(n) && !/(image|tts|audio|live|preview|exp|thinking|embedding)/.test(n))
-    || GEMINI_MODEL;
-  return { ok: true, model };
+  const extra = names.filter((n) => /flash/.test(n) && !/(image|tts|audio|live|preview|exp|thinking|embedding)/.test(n))
+    .sort((a, b) => (parseFloat(b.split('-')[1]) || 0) - (parseFloat(a.split('-')[1]) || 0)); // newest generation first
+  const cands = [...new Set([...MODEL_PREF, ...extra])].filter((m) => !skip.includes(m));
+  for (const m of cands.slice(0, 8)) {
+    const res = await probeModel(key, m);
+    if (res === 'ok' || res === 'rate') return { ok: true, model: m };
+    if (res === 'key' || res === 'network') return { ok: false, code: res };
+  }
+  return { ok: false, code: 'model' };
 }
 
 // Source file for machine translation. Target-language file present -> show it as-is (direct). Else English, else the
@@ -143,7 +166,7 @@ async function googleBatch(texts, lang) {
 }
 
 // cues: [{start,end,text}], returns a controller. onUpdate(map index->text, {done,total}); onError(code) for UI.
-export function createTranslator({ cues, lang, engine, apiKey, model, cacheId, onUpdate, onError }) {
+export function createTranslator({ cues, lang, engine, apiKey, model, cacheId, onUpdate, onError, onModel }) {
   const size = BATCH[engine] || 25;
   const nb = Math.ceil(cues.length / size);
   const done = new Array(nb).fill(false);
@@ -153,6 +176,8 @@ export function createTranslator({ cues, lang, engine, apiKey, model, cacheId, o
   let stopped = false;
   let running = false;
   let saveT = null;
+  let good = 0, bad = 0; // batches translated / skipped this session (all skipped -> 'failed')
+  let repicked = false;
 
   const progress = () => ({ done: done.filter(Boolean).length, total: nb });
   const emit = () => onUpdate && onUpdate({ ...tr }, progress());
@@ -185,16 +210,28 @@ export function createTranslator({ cues, lang, engine, apiKey, model, cacheId, o
         out.forEach((t, i) => { if (t) tr[from + i] = t; });
         done[b] = true;
         if (queue[0] === b) queue.shift();
-        backoff = 0;
+        backoff = 0; good++;
         onError && onError(null);
         emit(); save();
         if (engine === 'google') await sleep(GOOGLE_GAP);
       } catch (e) {
         if (stopped) break;
         const code = e?.code || 'network';
+        if (code === 'model' && engine === 'gemini' && !repicked) { // model retired for this key: pick another, retry once
+          repicked = true;
+          const v = await validateGeminiKey(apiKey, [model || GEMINI_MODEL]).catch(() => null);
+          if (stopped) break;
+          if (v?.ok) { model = v.model; onModel && onModel(v.model); continue; }
+          if (v?.code === 'key') { onError && onError('key'); stopped = true; break; }
+        }
+        if (code === 'model') { onError && onError('failed'); stopped = true; break; } // no usable model: say so, don't pretend
         onError && onError(code);
         if (code === 'key') { stopped = true; break; } // nothing to retry until the key is fixed
-        if (code === 'bad') { done[b] = true; queue.shift(); emit(); continue; } // skip a batch the model mangled; original text stays
+        if (code === 'bad') { // skip a batch the model mangled; original text stays
+          done[b] = true; queue.shift(); bad++; emit();
+          if (!good && (bad >= 3 || !queue.length)) { onError && onError('failed'); stopped = true; break; } // nothing works: tell the user
+          continue;
+        }
         backoff = Math.min(60000, backoff ? backoff * 2 : (code === 'rate' ? 15000 : 5000));
         await sleep(backoff);
       }

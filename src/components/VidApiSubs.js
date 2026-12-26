@@ -111,8 +111,9 @@ const VidApiSubs = forwardRef(function VidApiSubs({ type, videoId, addons, setti
       onError: (e) => {
         if (!e) return;
         if (e === 'key') { notice(t('trErr_key') + ' ' + t('trFallbackEn')); return; }
+        if (e === 'failed') { notice(t('trErr_failed')); return; }
         if (e === 'rate' || e === 'network') notice(t('trErr_' + e));
-      } });
+      }, onModel: (m) => setSetting('geminiModel', m) });
     trCtl.current = ctl;
     trFocus.current = now();
     ctl.focus(trFocus.current);
@@ -125,7 +126,7 @@ const VidApiSubs = forwardRef(function VidApiSubs({ type, videoId, addons, setti
     setKeyBusy(true); setKeyErr(null);
     const r = await validateGeminiKey(k);
     setKeyBusy(false);
-    if (!r.ok) { setKeyErr(r.code === 'key' ? t('trErr_key') : t('trErr_network')); return; }
+    if (!r.ok) { setKeyErr(t(r.code === 'key' ? 'trErr_key' : r.code === 'model' ? 'trErr_model' : 'trErr_network')); return; }
     setSetting('geminiKey', k); setSetting('geminiModel', r.model);
     setKeyDraft(''); setAskKey(false);
     const pk = pickTranslateSource(list, trTarget(), { forceTranslate: true });

@@ -8,6 +8,8 @@ import { useStore, useTheme } from '../../store';
 import { Txt, Row, Section, Item, Toggle, Chips, IconBtn, Press, Glass, Btn } from '../../components/ui';
 import { Avatar, PinPad } from '../../components/ProfileGate';
 import { THEMES, THEME_ORDER } from '../../theme';
+import * as Clipboard from 'expo-clipboard';
+import { validateGeminiKey } from '../../subtrans';
 import { t, LANGS, CONTENT_LANGS, getLang } from '../../i18n';
 import { appName, APP_VERSION } from '../../config';
 import { vlcAvailable } from '../../../modules/m-vlc/src';
@@ -120,9 +122,7 @@ export default function Settings() {
             <Chips value={s.subTrEngine || 'auto'} onChange={(v) => setSetting('subTrEngine', v)} options={[['auto', t('subTrAuto')], ['gemini', 'Gemini'], ['google', 'Google']]} />
           </Item>
           <Item icon="key-outline" label={t('geminiKey')} hint={t('geminiKeyHint')} last>
-            <TextInput value={s.geminiKey} onChangeText={(v) => setSetting('geminiKey', v.trim())} placeholder="AIza…" placeholderTextColor={th.dim}
-              autoCapitalize="none" autoCorrect={false} secureTextEntry
-              style={{ color: th.text, backgroundColor: th.card, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, marginTop: 10, fontSize: 15, textAlign: 'left', writingDirection: 'ltr' }} />
+            <GeminiKeyPanel th={th} saved={s.geminiKey} model={s.geminiModel} setSetting={setSetting} />
             <Pressable onPress={() => Linking.openURL('https://aistudio.google.com/apikey').catch(() => {})} style={{ marginTop: 10 }}>
               <Txt size={14} style={{ color: th.accent }}>{t('geminiGetKey')}</Txt>
             </Pressable>
@@ -280,6 +280,49 @@ export default function Settings() {
           </View>
         </View>
       </Modal>
+    </View>
+  );
+}
+
+// «مفتاح Gemini API»: visible field + paste, eye, save (return key saves), live validation, clear.
+// Same setting as the player's CC sheet (stored in SecureStore by the store, never synced).
+function GeminiKeyPanel({ th, saved, model, setSetting }) {
+  const [draft, setDraft] = useState(saved || '');
+  const [show, setShow] = useState(false);
+  const [st, setSt] = useState(saved ? (model ? { ok: true, model } : null) : null); // null | 'busy' | {ok,model} | {ok:false,code}
+  useEffect(() => { setDraft(saved || ''); if (!saved) setSt(null); else if (model) setSt({ ok: true, model }); }, [saved, model]);
+  const save = async (v = draft) => {
+    const k = (v || '').trim();
+    if (!k) return;
+    setSt('busy');
+    const r = await validateGeminiKey(k);
+    setSt(r);
+    if (r.ok) { setSetting('geminiKey', k); setSetting('geminiModel', r.model); }
+  };
+  const clear = () => { setDraft(''); setSt(null); setSetting('geminiKey', ''); setSetting('geminiModel', ''); };
+  const btn = { height: 40, minWidth: 40, paddingHorizontal: 10, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: th.bg2 };
+  return (
+    <View style={{ marginTop: 10 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: th.bg2, borderRadius: 12, borderWidth: 1, borderColor: th.line, paddingHorizontal: 6 }}>
+        <TextInput value={draft} onChangeText={(v) => { setDraft(v); if (st && st !== 'busy') setSt(null); }} placeholder={t('gkPlaceholder')} placeholderTextColor={th.sub}
+          autoCapitalize="none" autoCorrect={false} secureTextEntry={!show} returnKeyType="done" onSubmitEditing={() => save()}
+          style={{ flex: 1, color: th.text, paddingHorizontal: 8, paddingVertical: 11, fontSize: 15, textAlign: draft ? 'left' : undefined, writingDirection: draft ? 'ltr' : undefined }} />
+        <Pressable onPress={() => setShow(!show)} hitSlop={8} style={{ padding: 6 }}><Ionicons name={show ? 'eye-off-outline' : 'eye-outline'} size={20} color={th.sub} /></Pressable>
+        {draft ? <Pressable onPress={clear} hitSlop={8} style={{ padding: 6 }}><Ionicons name="close-circle" size={20} color={th.sub} /></Pressable> : null}
+      </View>
+      <Row gap={8} style={{ marginTop: 8 }}>
+        <Pressable style={btn} onPress={async () => { try { const v = ((await Clipboard.getStringAsync()) || '').trim(); if (v) { setDraft(v); save(v); } } catch {} }}>
+          <Row gap={6}><Ionicons name="clipboard-outline" size={17} color={th.text} /><Txt size={14} style={{ color: th.text }}>{t('gkPaste')}</Txt></Row>
+        </Pressable>
+        <Pressable style={[btn, { backgroundColor: th.accent }]} disabled={st === 'busy' || !draft.trim()} onPress={() => save()}>
+          {st === 'busy' ? <ActivityIndicator color="#fff" /> : <Txt size={14} bold style={{ color: '#fff' }}>{t('save')}</Txt>}
+        </Pressable>
+        {saved ? <Pressable style={btn} onPress={clear}><Txt size={14} style={{ color: th.text }}>{t('gkClear')}</Txt></Pressable> : null}
+        <View style={{ flex: 1 }} />
+      </Row>
+      {st === 'busy' ? <Txt size={13} style={{ color: th.sub, marginTop: 8 }}>{t('gkChecking')}</Txt>
+        : st && st.ok ? <Txt size={13} style={{ color: '#34C759', marginTop: 8 }}>✓ {t('gkValid', { m: st.model })}</Txt>
+        : st && !st.ok ? <Txt size={13} style={{ color: '#FF453A', marginTop: 8 }}>✗ {st.code === 'key' ? t('gkInvalid') : st.code === 'model' ? t('trErr_model') : t('trErr_network')}</Txt> : null}
     </View>
   );
 }
