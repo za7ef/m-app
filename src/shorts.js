@@ -116,7 +116,9 @@ export async function setProgress(v, t, d) {
   else state.prog[v.id] = { t: Math.floor(t), d: Math.floor(d), at: Date.now(), v: { id: v.id, title: v.title, channel: v.channel, cid: v.cid, thumb: v.thumb, genres: v.genres } };
   persist();
 }
-export async function toggleLike(v) { await ensure(); if (state.likes[v.id]) delete state.likes[v.id]; else state.likes[v.id] = 1; persist(); }
+export async function toggleLike(v) { await ensure(); if (state.likes[v.id]) delete state.likes[v.id]; else state.likes[v.id] = { at: Date.now(), v: { id: v.id, title: v.title, channel: v.channel, cid: v.cid, thumb: v.thumb, genres: v.genres } }; persist(); }
 export async function toggleSaved(v) { await ensure(); if (state.saved[v.id]) delete state.saved[v.id]; else state.saved[v.id] = { at: Date.now(), v: { id: v.id, title: v.title, channel: v.channel, cid: v.cid, thumb: v.thumb, genres: v.genres } }; persist(); }
 export const continueList = (s) => Object.values(s?.prog || {}).sort((a, b) => b.at - a.at).map((p) => ({ ...p.v, resume: p.t, dur: p.d }));
+// liked stories (older likes were saved as 1: looked up in the loaded list)
+export const likedList = (s, all = []) => Object.entries(s?.likes || {}).map(([id, x]) => (x && x.v ? { ...x.v, at: x.at } : { ...(all.find((v) => v.id === id) || {}), at: 0 })).filter((v) => v.id).sort((a, b) => b.at - a.at);
 export const savedList = (s) => Object.values(s?.saved || {}).sort((a, b) => b.at - a.at).map((p) => p.v);

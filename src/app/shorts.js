@@ -10,7 +10,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Txt, Row, Press, Glass } from '../components/ui';
 import { Sheet } from '../components/PlayerSheet';
 import YtShort from '../components/YtShort';
-import { seriesOf, loadShorts, shortsState, onShortsState, setProgress, toggleLike, toggleSaved, continueList, savedList, genreLabel } from '../shorts';
+import { likedList, seriesOf, loadShorts, shortsState, onShortsState, setProgress, toggleLike, toggleSaved, continueList, savedList, genreLabel } from '../shorts';
 import { t, getLang, isRTL } from '../i18n';
 
 const VIEW = { itemVisiblePercentThreshold: 60 };
@@ -22,7 +22,7 @@ export default function ShortsFeed() {
   const insets = useSafeAreaInsets();
   const [all, setAll] = useState(null);
   const [st, setSt] = useState(null);
-  const [tab, setTab] = useState(p.tab || 'foryou'); // following | foryou | series
+  const [tab, setTab] = useState(p.tab === 'following' ? 'following' : 'foryou'); // following | foryou («الجميع» goes back to the list)
   const [genre] = useState(p.genre || null);
   const [h, setH] = useState(0);
   const [index, setIndex] = useState(0);
@@ -38,11 +38,16 @@ export default function ShortsFeed() {
     let base = all;
     if (genre) base = base.filter((v) => v.genres.includes(genre));
     if (tab === 'following') {
-      const extra = [...continueList(st), ...savedList(st)];
+      // started, in «قائمتي», or liked
+      const extra = [...continueList(st), ...savedList(st), ...likedList(st, all)];
       const seen = new Set(); base = extra.filter((v) => !seen.has(v.id) && seen.add(v.id));
-    } else if (tab === 'series') {
-      const cur = all.find((v) => v.id === anchor.current) || base[0];
-      base = cur ? all.filter((v) => v.cid === cur.cid) : base;
+      if (!base.length) return [];
+    } else {
+      // «لك»: all channels mixed (round-robin over channels, newest first in each) instead of one channel's run
+      const by = new Map(); for (const v of base) { if (!by.has(v.cid)) by.set(v.cid, []); by.get(v.cid).push(v); }
+      const qs = [...by.values()]; const mix = [];
+      for (let k = 0; mix.length < base.length; k++) for (const q of qs) if (q[k]) mix.push(q[k]);
+      base = mix;
     }
     // the story we were asked to open goes first (if it isn't in this list, add it)
     const a = anchor.current;
@@ -53,7 +58,8 @@ export default function ShortsFeed() {
     }
     return base;
   }, [all, !!st, tab, genre]); // st changes (likes/progress) must not rebuild the list
-  useEffect(() => { setIndex(0); listRef.current?.scrollToOffset?.({ offset: 0, animated: false }); }, [tab]);
+  const firstTab = useRef(true);
+  useEffect(() => { if (firstTab.current) { firstTab.current = false; return; } anchor.current = null; setIndex(0); listRef.current?.scrollToOffset?.({ offset: 0, animated: false }); }, [tab]);
 
   const onViewable = useRef(({ viewableItems }) => { const v = viewableItems.find((x) => x.isViewable); if (v) { setIndex(v.index); anchor.current = v.item.id; } }).current;
   const lang = (getLang() || 'ar').split('-')[0];
@@ -78,8 +84,8 @@ export default function ShortsFeed() {
       <View style={[s.top, { paddingTop: insets.top + 6 }]} pointerEvents="box-none">
         <Press onPress={() => router.back()} hitSlop={12} style={{ padding: 6 }}><Ionicons name="close" size={28} color="#fff" /></Press>
         <Row gap={22} style={{ flex: 1, justifyContent: 'center' }}>
-          {[['following', t('shFollowing')], ['foryou', t('shForYou')], ['series', t('shSeries')]].map(([k, l]) => (
-            <Pressable key={k} onPress={() => setTab(k)} hitSlop={8}>
+          {[['following', t('shFollowing')], ['foryou', t('shForYou')], ['all', t('shAll')]].map(([k, l]) => (
+            <Pressable key={k} onPress={() => (k === 'all' ? router.back() : setTab(k))} hitSlop={8}>
               <Txt bold={tab === k} size={tab === k ? 17 : 15} style={{ color: tab === k ? '#fff' : 'rgba(255,255,255,0.6)', textShadowColor: '#000', textShadowRadius: 4 }}>{l}</Txt>
             </Pressable>
           ))}
