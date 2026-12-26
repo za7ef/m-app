@@ -79,6 +79,23 @@ export async function validateGeminiKey(key) {
   return { ok: true, model };
 }
 
+// Source file for machine translation. Target-language file present -> show it as-is (direct). Else English, else the
+// most translation-friendly other language, most downloads first. -> { sub, direct } | null
+const L2 = { ara: 'ar', eng: 'en', spa: 'es', fre: 'fr', fra: 'fr', tur: 'tr', por: 'pt', pob: 'pt', ger: 'de', deu: 'de', ita: 'it', dut: 'nl', nld: 'nl',
+  rus: 'ru', pol: 'pl', rum: 'ro', ron: 'ro', ind: 'id', urd: 'ur', hin: 'hi', jpn: 'ja', kor: 'ko', chi: 'zh', zho: 'zh', per: 'fa', fas: 'fa', heb: 'he', gre: 'el', ell: 'el' };
+const norm = (l) => { const x = String(l || '').toLowerCase().split(/[-_]/)[0]; return L2[x] || x; };
+const SRC_PREF = ['en', 'es', 'fr', 'pt', 'de', 'it', 'tr', 'nl', 'ru', 'pl', 'ro', 'id'];
+const dlOf = (x) => +(x.downloads ?? x.download_count ?? x.downloadCount ?? x.dl ?? 0) || 0;
+export function pickTranslateSource(list, target = 'ar') {
+  const L = (list || []).map((x, i) => ({ x, i, l: norm(x.lang) })).filter((o) => o.x && o.x.url && o.l);
+  const byDl = (a, b) => dlOf(b.x) - dlOf(a.x) || a.i - b.i;
+  const direct = L.filter((o) => o.l === norm(target)).sort(byDl)[0];
+  if (direct) return { sub: direct.x, direct: true };
+  const rank = (l) => { const i = SRC_PREF.indexOf(l); return i < 0 ? 99 : i; };
+  const src = L.sort((a, b) => rank(a.l) - rank(b.l) || byDl(a, b))[0];
+  return src ? { sub: src.x, direct: false } : null;
+}
+
 // ---- Google Translate (no key) ----
 const SEP = '\n⟦§⟧\n';
 async function googleText(q, lang) {

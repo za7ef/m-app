@@ -1,5 +1,11 @@
 # سجل التغييرات / Changelog
 
+## 1.4.35 — 2026-12-26
+
+- subtrans: pickTranslateSource(list, target): ملف بلغة الهدف ← يُعرض مباشرة؛ وإلا en ثم es, fr, pt, de, it, tr, nl, ru, pl, ro, id ثم أي لغة، والأكثر تنزيلًا أولًا.
+- VidApiSubs يستخدمها بدل bestEnglish؛ المشغّل الأساسي: مع autoSubs وsubTranslate وعدم وجود لغة الترجمة المطلوبة يختار مصدرًا للترجمة.
+- رسالة trNoEnglish: «لا توجد أي ترجمة لهذا العنوان لترجمتها».
+
 ## 1.4.34 — 2026-12-26
 
 - VidApiSubs: «ترجمة Google» و«ترجمة Gemini» تحت قائمة الإضافات؛ bestEnglish (أكثر تنزيلًا إن وُجد، وإلا ترتيب الإضافة)؛ createTranslator مع cacheId لكل عنوان/حلقة؛ عرض trMap فور كل دفعة؛ شارة «جاري الترجمة… n%»؛ إعادة التركيز بعد القفز (>45 ث).

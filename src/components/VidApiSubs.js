@@ -11,7 +11,7 @@ import { getSubtitles, hasKeyedKey } from '../addons';
 import { Sheet, Opt } from './PlayerSheet';
 import { loadSubs } from '../subs';
 import { t, isRTL, CONTENT_LANGS, getLang } from '../i18n';
-import { createTranslator, validateGeminiKey } from '../subtrans';
+import { createTranslator, validateGeminiKey, pickTranslateSource } from '../subtrans';
 import { useStore } from '../store';
 
 const ISO3 = { ar: 'ara', en: 'eng', fr: 'fre', es: 'spa', tr: 'tur', ur: 'urd', hi: 'hin', id: 'ind', de: 'ger', ja: 'jpn', ko: 'kor' };
@@ -19,14 +19,7 @@ const RANK = { ara: 0, ar: 0, eng: 1, en: 1 };
 const STOPPED = /^(paused|pause|completed|ended|end|stopped|buffering|waiting|idle)$/i;
 const SIZES = { small: 15, medium: 19, large: 24, xl: 30 };
 
-const isEn = (l) => l === 'eng' || l === 'en';
-const dlOf = (x) => +(x.downloads ?? x.download_count ?? x.downloadCount ?? x.dl ?? 0) || 0;
-// best English file for machine translation: most downloads (when the add-on gives it), else the add-on's own order
-function bestEnglish(list) {
-  const en = (list || []).map((x, i) => ({ x, i })).filter((o) => isEn(o.x.lang));
-  en.sort((a, b) => dlOf(b.x) - dlOf(a.x) || a.i - b.i);
-  return en[0]?.x || null;
-}
+const trTarget = () => { const a = getLang() || 'ar'; return a === 'en' ? 'ar' : a; };
 
 const VidApiSubs = forwardRef(function VidApiSubs({ type, videoId, addons, settings }, ref) {
   const { setSetting } = useStore();
@@ -102,18 +95,18 @@ const VidApiSubs = forwardRef(function VidApiSubs({ type, videoId, addons, setti
 
   // machine translation of the chosen English file (Google: no key; Gemini: the user's own key)
   const chooseTr = useCallback((engine) => {
-    const src = bestEnglish(list);
-    if (!src) { notice(t('trNoEnglish')); return; }
+    const pk = pickTranslateSource(list, trTarget());
+    if (!pk) { notice(t('trNoEnglish')); return; }
+    if (pk.direct) { setOpen(false); setLevel(null); setAskKey(false); choose(pk.sub); return; } // already in the target language
     if (engine === 'gemini' && !settings.geminiKey) { setAskKey(true); setKeyErr(null); return; }
     setTrEng(engine); setOpen(false); setLevel(null); setAskKey(false);
-    choose({ ...src, __tr: engine });
+    choose({ ...pk.sub, __tr: engine });
   }, [list, settings.geminiKey, choose]);
 
   useEffect(() => {
     setTrMap({}); setTrProg(null);
     if (!trEng || !cues.length) return;
-    const app = getLang() || 'ar';
-    const ctl = createTranslator({ cues, lang: app === 'en' ? 'ar' : app, engine: trEng, apiKey: settings.geminiKey, model: settings.geminiModel,
+    const ctl = createTranslator({ cues, lang: trTarget(), engine: trEng, apiKey: settings.geminiKey, model: settings.geminiModel,
       cacheId: 'va|' + type + '|' + videoId + '|' + (sel?.id || sel?.url || ''),
       onUpdate: (m, p) => { setTrMap(m); setTrProg(p); },
       onError: (e) => {
@@ -136,10 +129,11 @@ const VidApiSubs = forwardRef(function VidApiSubs({ type, videoId, addons, setti
     if (!r.ok) { setKeyErr(r.code === 'key' ? t('trErr_key') : t('trErr_network')); return; }
     setSetting('geminiKey', k); setSetting('geminiModel', r.model);
     setKeyDraft(''); setAskKey(false);
-    const src = bestEnglish(list);
-    if (!src) { notice(t('trNoEnglish')); return; }
-    setTrEng('gemini'); setOpen(false); setLevel(null);
-    choose({ ...src, __tr: 'gemini' });
+    const pk = pickTranslateSource(list, trTarget());
+    if (!pk) { notice(t('trNoEnglish')); return; }
+    setOpen(false); setLevel(null);
+    if (pk.direct) { choose(pk.sub); return; }
+    setTrEng('gemini'); choose({ ...pk.sub, __tr: 'gemini' });
   };
 
   // display tick: state only changes when the line changes

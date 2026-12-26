@@ -26,7 +26,7 @@ import { StatusBar } from 'expo-status-bar';
 import { VIDAPI_BRIDGE_JS, HIDE_NATIVE_CUES_JS, parseVidApiMsg } from '../vidapi';
 import { providerById, providerName, isEmbedNav, precheck } from '../embeds';
 import { movieHash, rankSubs, getDelay, saveDelay, subKeyOf } from '../subtools';
-import { createTranslator, GEMINI_MODEL } from '../subtrans';
+import { createTranslator, GEMINI_MODEL, pickTranslateSource } from '../subtrans';
 import { getLang } from '../i18n';
 import { offlineSession } from '../downloads';
 import { t } from '../i18n';
@@ -346,6 +346,10 @@ export default function Player() {
       if (settings.autoSubs && settings.subLang !== 'off') {
         const pick = all.find((x) => x.lang === ISO3[settings.subLang] || x.lang === settings.subLang);
         if (pick) chooseSub(pick);
+        else if (settings.subTranslate) { // nothing in the wanted language: pick a source to translate from (English first)
+          const pk = pickTranslateSource(all, getLang());
+          if (pk) chooseSub(pk.sub);
+        }
       }
     }).catch(() => {});
     return () => { alive = false; };
