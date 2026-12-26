@@ -1,4 +1,4 @@
-// «شورتس» home: big «لك» button, genre chips, «تابع المشاهدة», «قائمتي», then one row of vertical posters per channel.
+// «شورتس» home («الجميع»): the shared tab bar, genre chips, «تابع المشاهدة», «قائمتي», then one row of vertical posters per channel.
 // Tapping a story opens the full-screen feed at it (resuming where it stopped).
 import React, { useEffect, useState, useCallback } from 'react';
 import { View, ScrollView, FlatList, ActivityIndicator, RefreshControl, Pressable } from 'react-native';
@@ -11,6 +11,7 @@ import { useTheme } from '../../store';
 import { Txt, Row, Press } from '../../components/ui';
 import { CHANNELS, GENRES, GENRE_AI, GENRE_MISC, loadShorts, shortsState, onShortsState, continueList, savedList } from '../../shorts';
 import { t } from '../../i18n';
+import ShortsTabs, { SHORTS_BAR_H } from '../../components/ShortsTabs';
 
 const PW = 128, PH = 192;
 
@@ -30,15 +31,9 @@ export default function ShortsHome() {
   const cont = continueList(st), mine = savedList(st);
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: th.bg }} contentContainerStyle={{ paddingTop: insets.top + 10, paddingBottom: insets.bottom + 120 }}
+    <View style={{ flex: 1, backgroundColor: th.bg }}>
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingTop: insets.top + SHORTS_BAR_H, paddingBottom: insets.bottom + 120 }}
       refreshControl={<RefreshControl refreshing={refreshing} tintColor={th.text} onRefresh={() => { setRefreshing(true); loadShorts(true).then(setAll).finally(() => setRefreshing(false)); }} />}>
-      <Txt bold size={32} style={{ color: th.text, paddingHorizontal: 18 }}>{t('tabSoon')}</Txt>
-      <Press onPress={() => open(shown[0])} disabled={!shown.length} style={{ marginHorizontal: 16, marginTop: 14 }}>
-        <LinearGradient colors={['#e50914', '#8a0b2e']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ borderRadius: 26, paddingVertical: 24, paddingHorizontal: 20 }}>
-          <Row gap={10}><Ionicons name="play" size={22} color="#fff" /><Txt bold size={19} style={{ color: '#fff', flex: 1 }}>{t('shForYouBig')}</Txt></Row>
-        </LinearGradient>
-      </Press>
-
       {genres.length ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 16, gap: 8, paddingTop: 14 }}>
           <GChip label={t('all')} on={!genre} onPress={() => setGenre(null)} th={th} />
@@ -60,6 +55,8 @@ export default function ShortsHome() {
           </>
         )}
     </ScrollView>
+    <ShortsTabs tab="all" onTab={(k) => k !== 'all' && open(k === 'foryou' ? shown[0] : null, { tab: k })} color={th.dark === false ? th.text : '#fff'} bg={th.bg} />
+    </View>
   );
 }
 

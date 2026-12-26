@@ -10,6 +10,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Txt, Row, Press, Glass } from '../components/ui';
 import { Sheet } from '../components/PlayerSheet';
 import YtShort from '../components/YtShort';
+import ShortsTabs from '../components/ShortsTabs';
 import { likedList, seriesOf, loadShorts, shortsState, onShortsState, setProgress, toggleLike, toggleSaved, continueList, savedList, genreLabel } from '../shorts';
 import { t, getLang, isRTL } from '../i18n';
 
@@ -80,18 +81,7 @@ export default function ShortsFeed() {
                 onEnd={() => { if (i + 1 < items.length) listRef.current?.scrollToIndex({ index: i + 1, animated: true }); }} />
             )} />
         )}
-      {/* top: close + tabs */}
-      <View style={[s.top, { paddingTop: insets.top + 6 }]} pointerEvents="box-none">
-        <Press onPress={() => router.back()} hitSlop={12} style={{ padding: 6 }}><Ionicons name="close" size={28} color="#fff" /></Press>
-        <Row gap={22} style={{ flex: 1, justifyContent: 'center' }}>
-          {[['following', t('shFollowing')], ['foryou', t('shForYou')], ['all', t('shAll')]].map(([k, l]) => (
-            <Pressable key={k} onPress={() => (k === 'all' ? router.back() : setTab(k))} hitSlop={8}>
-              <Txt bold={tab === k} size={tab === k ? 17 : 15} style={{ color: tab === k ? '#fff' : 'rgba(255,255,255,0.6)', textShadowColor: '#000', textShadowRadius: 4 }}>{l}</Txt>
-            </Pressable>
-          ))}
-        </Row>
-        <View style={{ width: 40 }} />
-      </View>
+      <ShortsTabs tab={tab} onTab={(k) => (k === 'all' ? router.back() : setTab(k))} onClose={() => router.back()} />
       {genre ? <View style={{ position: 'absolute', top: insets.top + 46, alignSelf: 'center' }} pointerEvents="none"><Txt size={12} style={{ color: '#ddd' }}>{genreLabel(genre)}</Txt></View> : null}
       <Sheet visible={!!similar} onClose={() => setSimilar(null)} header={<Txt bold style={{ color: '#fff', paddingHorizontal: 18, paddingVertical: 8 }}>{t('shSimilar')}</Txt>}>
         {similar && all ? all.filter((v) => v.id !== similar.id && (v.cid === similar.cid || v.genres.some((g) => g !== 'misc' && similar.genres.includes(g)))).slice(0, 30).map((v) => (
