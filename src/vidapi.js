@@ -36,7 +36,7 @@ export const VIDAPI_BRIDGE_JS = `(function(){
   window.addEventListener('message', function(e){
     var d = e.data;
     if (typeof d === 'string') { try { d = JSON.parse(d); } catch (x) { return; } }
-    if (d && d.__sahraObj && (d.__sahraObj.k === 'dbg' || d.__sahraObj.k === 'bar' || d.__sahraObj.k === 'fail')) { send(d.__sahraObj); return; }
+    if (d && d.__sahraObj && (d.__sahraObj.k === 'dbg' || d.__sahraObj.k === 'bar' || d.__sahraObj.k === 'fail' || d.__sahraObj.k === 'seen')) { send(d.__sahraObj); return; }
     if (d && (d.__sahra === 'touch' || d.__sahra === 'swipeDown' || d.__sahra === 'rotate')) { send({ k: d.__sahra }); return; }
     if (!d || typeof d !== 'object') return;
     // VidAPI {player_status, player_progress, player_duration} and Vidora {event, currentTime, duration}
@@ -91,6 +91,7 @@ export function parseVidApiMsg(raw) {
   if (m && m.k === 'dbg') return { dbg: { cap: String(m.cap || '').slice(0, 120), bar: String(m.bar || '').slice(0, 120) } };
   if (m && m.k === 'fail') return { fail: String(m.why || '') };
   if (m && m.k === 'alive') return { alive: true };
+  if (m && m.k === 'seen') return { seen: String(m.w || '') };
   if (!m || (m.k !== 'ev' && m.k !== 'v')) return null;
   const pos = Number(m.t), dur = Number(m.d);
   if (!Number.isFinite(pos) || pos < 0) return null;
@@ -264,4 +265,24 @@ export const HIDE_NATIVE_CUES_JS = `(function(){
   var fq = false;
   try { new MutationObserver(function(){ if (fq) return; fq = true; setTimeout(function(){ fq = false; scanFail(); }, 300); }).observe(document.documentElement, { childList: true, subtree: true, characterData: true }); } catch (e) {}
   setInterval(scanFail, 1000);
+
+  // Sign that a player is on the way (any frame, read-only): a <video>, a large iframe (the provider's player or its
+  // own check, e.g. VidAPI's slider), a Cloudflare check, or a stream request (.m3u8/.mpd). The app uses it to tell
+  // "empty page" (switch quickly) from "player loading" (wait up to 15 s).
+  var seenSent = false;
+  function scanSeen(){
+    if (seenSent) return;
+    try {
+      var w = '';
+      if (document.querySelector('video')) w = 'video';
+      if (!w) { var fr = document.querySelectorAll('iframe'), W = innerWidth || 1, H = innerHeight || 1;
+        for (var i = 0; i < fr.length; i++) { var s = fr[i].src || '', r = fr[i].getBoundingClientRect();
+          if (/challenges\\.cloudflare\\.com/i.test(s)) { w = 'check'; break; }
+          if (r.width >= W * 0.5 && r.height >= H * 0.3) { w = 'iframe'; break; } } }
+      if (!w && window.performance && performance.getEntriesByType) { var es = performance.getEntriesByType('resource');
+        for (var k = 0; k < es.length; k++) if (/\\.(m3u8|mpd)(\\?|$)/i.test(es[k].name)) { w = 'hls'; break; } }
+      if (w) { seenSent = true; sig2({ k: 'seen', w: w }); }
+    } catch (e) {}
+  }
+  setInterval(scanSeen, 250); scanSeen();
 })(); true;`;

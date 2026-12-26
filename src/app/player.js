@@ -93,6 +93,14 @@ export default function Player() {
     failTimer.current = setTimeout(() => failRef.current?.('timeout'), 15000); // no playback event within ~15 s (a touch restarts it)
   }, []);
   const failRef = useRef(null);
+  const seenRef = useRef(false);
+  // page finished loading: no player sign within the provider's grace -> switch now; a sign (re)arms the 15 s wait
+  const onEmbedLoadEnd = useCallback(() => {
+    if (seenRef.current || hasClockRef.current) return;
+    const g = providerById(provRef.current)?.grace || 2500;
+    clearTimeout(failTimer.current);
+    failTimer.current = setTimeout(() => { if (!seenRef.current && !hasClockRef.current) failRef.current?.('noplayer'); }, g);
+  }, []);
   const openProvider = useCallback(async (startIdx, at, announce) => {
     const chain = s.embedChain?.length ? s.embedChain : ['vidapi'];
     for (let i = startIdx; i < chain.length; i++) {
@@ -105,7 +113,7 @@ export default function Player() {
       if (announce) showToast(`جاري التبديل إلى ${p?.name || id}…`);
       if (p?.precheck && !(await precheck(url))) continue; // VidAPI: 404 = not in its library
       if (!mounted.current) return;
-      seekSent.current = false; setHasClock(false); setEmbedFailed(false);
+      seekSent.current = false; seenRef.current = false; setHasClock(false); setEmbedFailed(false);
       setProv(id); provRef.current = id; setEmbedSrc(url); armFail();
       return;
     }
@@ -208,7 +216,8 @@ export default function Player() {
     if (m?.dbg) { vaDbg.current = m.dbg; return; }
     if (m?.gesture === 'touch') { showBackRef.current?.(); if (!hasClockRef.current) armFail(); return; } // user busy (e.g. their check): give more time
     if (m?.fail !== undefined) { failRef.current?.(m.fail || 'fail'); return; }
-    if (m?.alive) { clearTimeout(failTimer.current); trySeek(); return; }
+    if (m?.alive) { seenRef.current = true; clearTimeout(failTimer.current); trySeek(); return; }
+    if (m?.seen !== undefined) { if (!seenRef.current && !hasClockRef.current) { seenRef.current = true; armFail(); } return; }
     if (m?.gesture === 'rotate') { toggleRotateRef.current?.(true); return; }
     if (m?.bar) { vaSubs.current?.onMsg(m); return; }
     if (m) {
@@ -637,6 +646,7 @@ export default function Player() {
             injectedJavaScript={HIDE_NATIVE_CUES_JS}
             injectedJavaScriptForMainFrameOnly={false}
             onMessage={onEmbedMessage}
+            onLoadEnd={onEmbedLoadEnd}
             onShouldStartLoadWithRequest={(r) => (r.isTopFrame === false ? /^(https?:|about:|blob:|data:)/i.test(r.url || '') : isEmbedNav(r.url, provRef.current))}
             // -999 (cancelled) / 102 (frame load interrupted) fire on iOS when we switch the URL ourselves: not a failure
             onError={(e) => { const c = e?.nativeEvent?.code; if (c === -999 || c === 102) return; failRef.current?.('net'); }}
