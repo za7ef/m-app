@@ -48,7 +48,13 @@ export default function ShortsHome() {
         </ScrollView>
       ) : null}
       {follows.length ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 16, gap: 14, paddingTop: 16 }}>
+        <View style={{ flexDirection: 'row', paddingHorizontal: 18, paddingTop: 14 }}>
+          <View style={{ flex: 1 }} />
+          <Pressable onPress={() => router.push('/following')} hitSlop={8}><Txt size={13} style={{ color: th.dim }}>{t('shShowMore')}</Txt></Pressable>
+        </View>
+      ) : null}
+      {follows.length ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 16, gap: 14, paddingTop: 8 }}>
           {follows.map((c) => (
             <Pressable key={c.id} onPress={() => goCh(c.id)} style={{ alignItems: 'center', width: 70 }}>
               <View style={{ width: 62, height: 62, borderRadius: 31, borderWidth: 2, borderColor: '#e52b24', padding: 2 }}>

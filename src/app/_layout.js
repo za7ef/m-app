@@ -107,6 +107,7 @@ function Root() {
           ? { presentation: 'transparentModal', animation: 'slide_from_bottom', contentStyle: { backgroundColor: 'transparent' } } // sheet drawn by the page
           : { presentation: 'modal', animation: 'slide_from_bottom' }} />
         <Stack.Screen name="player" options={{ presentation: 'fullScreenModal', animation: 'fade', orientation: 'all', gestureEnabled: false }} />
+        <Stack.Screen name="following" options={{ headerShown: false }} />
         <Stack.Screen name="channel" options={{ headerShown: false }} />
         <Stack.Screen name="shorts" options={{ presentation: 'fullScreenModal', animation: 'none', gestureEnabled: false }} />
         <Stack.Screen name="profiles" options={{ presentation: 'fullScreenModal', animation: 'fade', gestureEnabled: false }} />
