@@ -68,7 +68,7 @@ function parseFeed(xml, ch) {
   return out;
 }
 
-const CACHE = 'shorts.feed.v1';
+const CACHE = 'shorts.feed.v2'; // v2: 1.4.39 drops feeds cached with old genres
 const TTL = 30 * 60 * 1000;
 let mem = null;
 
@@ -113,12 +113,65 @@ export async function setProgress(v, t, d) {
   await ensure();
   if (!d || t < 5) return;
   if (t > d - 20) { delete state.prog[v.id]; (state.done || (state.done = {}))[v.id] = 1; } // finished
-  else state.prog[v.id] = { t: Math.floor(t), d: Math.floor(d), at: Date.now(), v: { id: v.id, title: v.title, channel: v.channel, cid: v.cid, thumb: v.thumb, genres: v.genres } };
+  else state.prog[v.id] = { t: Math.floor(t), d: Math.floor(d), at: Date.now(), v: { id: v.id, title: v.title, full: v.full, channel: v.channel, cid: v.cid, thumb: v.thumb, genres: v.genres } };
   persist();
 }
-export async function toggleLike(v) { await ensure(); if (state.likes[v.id]) delete state.likes[v.id]; else state.likes[v.id] = { at: Date.now(), v: { id: v.id, title: v.title, channel: v.channel, cid: v.cid, thumb: v.thumb, genres: v.genres } }; persist(); }
-export async function toggleSaved(v) { await ensure(); if (state.saved[v.id]) delete state.saved[v.id]; else state.saved[v.id] = { at: Date.now(), v: { id: v.id, title: v.title, channel: v.channel, cid: v.cid, thumb: v.thumb, genres: v.genres } }; persist(); }
-export const continueList = (s) => Object.values(s?.prog || {}).sort((a, b) => b.at - a.at).map((p) => ({ ...p.v, resume: p.t, dur: p.d }));
+export async function toggleLike(v) { await ensure(); if (state.likes[v.id]) delete state.likes[v.id]; else state.likes[v.id] = { at: Date.now(), v: { id: v.id, title: v.title, full: v.full, channel: v.channel, cid: v.cid, thumb: v.thumb, genres: v.genres } }; persist(); }
+export async function toggleSaved(v) { await ensure(); if (state.saved[v.id]) delete state.saved[v.id]; else state.saved[v.id] = { at: Date.now(), v: { id: v.id, title: v.title, full: v.full, channel: v.channel, cid: v.cid, thumb: v.thumb, genres: v.genres } }; persist(); }
+// snapshots saved before a genre rule changed keep their old genres: use the current feed item when it is there,
+// else recompute from the title (this is why «رعب» stayed on a story watched in 1.4.37)
+const freshV = (v, all) => { const c = all && all.find((x) => x.id === v.id); return c ? { ...v, ...c } : { ...v, genres: genresOf(v.full || v.title || '', '', v.genres?.includes('ai')) }; };
+export const continueList = (s, all) => Object.values(s?.prog || {}).sort((a, b) => b.at - a.at).map((p) => ({ ...freshV(p.v, all), resume: p.t, dur: p.d }));
 // liked stories (older likes were saved as 1: looked up in the loaded list)
-export const likedList = (s, all = []) => Object.entries(s?.likes || {}).map(([id, x]) => (x && x.v ? { ...x.v, at: x.at } : { ...(all.find((v) => v.id === id) || {}), at: 0 })).filter((v) => v.id).sort((a, b) => b.at - a.at);
-export const savedList = (s) => Object.values(s?.saved || {}).sort((a, b) => b.at - a.at).map((p) => p.v);
+export const likedList = (s, all = []) => Object.entries(s?.likes || {}).map(([id, x]) => (x && x.v ? { ...freshV(x.v, all), at: x.at } : { ...(all.find((v) => v.id === id) || {}), at: 0 })).filter((v) => v.id).sort((a, b) => b.at - a.at);
+export const savedList = (s, all) => Object.values(s?.saved || {}).sort((a, b) => b.at - a.at).map((p) => freshV(p.v, all));
+// followed channels (the red + on the avatar): their stories join «متابَعة»
+export async function toggleFollow(v) { await ensure(); state.follows = state.follows || {}; if (state.follows[v.cid]) delete state.follows[v.cid]; else state.follows[v.cid] = { at: Date.now(), name: v.channel }; persist(); }
+export const followedList = (s, all = []) => (s?.follows ? all.filter((v) => s.follows[v.cid]) : []);
+
+// ---- channel avatars: og:image of the channel page (first ~60 KB), cached 7 days
+const AV = 'shorts.avatars.v1';
+let avatars = null; const avSubs = new Set(); let avBusy = false;
+export const avatarOf = (cid) => avatars?.[cid]?.u || null;
+export const onAvatars = (f) => { avSubs.add(f); return () => avSubs.delete(f); };
+export async function loadAvatars() {
+  if (avBusy) return; avBusy = true;
+  try {
+    if (!avatars) { try { avatars = JSON.parse(await AsyncStorage.getItem(AV) || 'null') || {}; } catch { avatars = {}; } avSubs.forEach((f) => f()); }
+    const old = CHANNELS.filter((c) => !avatars[c.id] || Date.now() - avatars[c.id].at > 7 * 864e5);
+    if (!old.length) return;
+    await Promise.all(old.map(async (c) => {
+      try {
+        const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 12000);
+        const r = await fetch('https://www.youtube.com/channel/' + c.id, { signal: ctl.signal, headers: { Range: 'bytes=0-60000' } });
+        const m = (await r.text()).match(/property="og:image" content="([^"]+)"/); clearTimeout(tm);
+        if (m) avatars[c.id] = { u: m[1].replace(/=s\d+[^"]*$/, '=s120-c-k-c0x00ffffff-no-rj'), at: Date.now() };
+      } catch {}
+    }));
+    AsyncStorage.setItem(AV, JSON.stringify(avatars)).catch(() => {}); avSubs.forEach((f) => f());
+  } finally { avBusy = false; }
+}
+
+// ---- story titles in the app language: Google gtx, numbered lines, few requests per feed; cached per id+lang
+const TR = 'shorts.titles.v1';
+let trMap = null; const trSubs = new Set(); const trBusy = new Set();
+export const onTitles = (f) => { trSubs.add(f); return () => trSubs.delete(f); };
+export function titleOf(v, lang) { if (!v) return ''; const x = trMap?.[v.id + '|' + lang]; return x || v.title; }
+export async function translateTitles(list, lang) {
+  if (!lang || lang === 'en' || !list?.length || trBusy.has(lang)) return;
+  trBusy.add(lang);
+  try {
+    if (!trMap) { try { trMap = JSON.parse(await AsyncStorage.getItem(TR) || 'null') || {}; } catch { trMap = {}; } trSubs.forEach((f) => f()); }
+    const seen = new Set();
+    const todo = list.filter((v) => v && v.id && v.title && !trMap[v.id + '|' + lang] && !seen.has(v.id) && seen.add(v.id) && !/[\u0600-\u06FF]/.test(v.title));
+    const { googleBatch } = require('./subtrans');
+    for (let i = 0; i < todo.length; i += 100) { // gtx splits these further by size; ~2 requests for a full feed
+      const part = todo.slice(i, i + 100);
+      let out; try { out = await googleBatch(part.map((v) => v.title), lang); } catch { break; }
+      part.forEach((v, k) => { if (out[k]) trMap[v.id + '|' + lang] = out[k]; });
+      trSubs.forEach((f) => f());
+    }
+    const keys = Object.keys(trMap); if (keys.length > 3000) for (const k of keys.slice(0, keys.length - 3000)) delete trMap[k];
+    AsyncStorage.setItem(TR, JSON.stringify(trMap)).catch(() => {});
+  } finally { trBusy.delete(lang); }
+}

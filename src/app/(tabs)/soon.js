@@ -9,8 +9,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../store';
 import { Txt, Row, Press } from '../../components/ui';
-import { CHANNELS, GENRES, GENRE_AI, GENRE_MISC, loadShorts, shortsState, onShortsState, continueList, savedList } from '../../shorts';
-import { t } from '../../i18n';
+import { CHANNELS, GENRES, GENRE_AI, GENRE_MISC, loadShorts, shortsState, onShortsState, continueList, savedList, titleOf, onTitles, translateTitles } from '../../shorts';
+import { t, getLang } from '../../i18n';
 import ShortsTabs, { SHORTS_BAR_H } from '../../components/ShortsTabs';
 
 const PW = 128, PH = 192;
@@ -28,7 +28,11 @@ export default function ShortsHome() {
 
   const shown = all ? (genre ? all.filter((v) => v.genres.includes(genre)) : all) : [];
   const genres = [...GENRES.map(([k, l]) => [k, l]), GENRE_AI, GENRE_MISC].filter(([k]) => all && all.some((v) => v.genres.includes(k)));
-  const cont = continueList(st), mine = savedList(st);
+  const cont = continueList(st, all), mine = savedList(st, all);
+  const lang = (getLang() || 'ar').split('-')[0];
+  const [tick, bump] = useState(0);
+  useEffect(() => onTitles(() => bump((x) => x + 1)), []);
+  useEffect(() => { if (all?.length) translateTitles([...cont, ...mine, ...all], lang); }, [all, lang]);
 
   return (
     <View style={{ flex: 1, backgroundColor: th.bg }}>
@@ -45,11 +49,11 @@ export default function ShortsHome() {
         : !all.length ? <Txt style={{ color: th.dim, textAlign: 'center', marginTop: 60 }}>{t('shEmpty')}</Txt>
         : (
           <>
-            {!genre && cont.length ? <Shelf title={t('continueWatching')} data={cont} th={th} onPress={(v) => open(v, { tab: 'following' })} /> : null}
-            {!genre && mine.length ? <Shelf title={t('myList')} data={mine} th={th} onPress={(v) => open(v, { tab: 'following' })} /> : null}
+            {!genre && cont.length ? <Shelf title={t('continueWatching')} data={cont} lang={lang} tick={tick} th={th} onPress={(v) => open(v, { tab: 'following' })} /> : null}
+            {!genre && mine.length ? <Shelf title={t('myList')} data={mine} lang={lang} tick={tick} th={th} onPress={(v) => open(v, { tab: 'following' })} /> : null}
             {CHANNELS.map((ch) => {
               const d = shown.filter((v) => v.cid === ch.id);
-              return d.length ? <Shelf key={ch.id} title={ch.name} data={d} th={th} onPress={(v) => open(v)} /> : null;
+              return d.length ? <Shelf key={ch.id} title={ch.name} data={d} lang={lang} tick={tick} th={th} onPress={(v) => open(v)} /> : null;
             })}
             <Txt size={11} style={{ color: th.dim, paddingHorizontal: 18, marginTop: 20 }}>{t('shCredit')}</Txt>
           </>
@@ -68,11 +72,11 @@ function GChip({ label, on, onPress, th }) {
   );
 }
 
-function Shelf({ title, data, th, onPress }) {
+function Shelf({ title, data, th, onPress, lang, tick }) {
   return (
     <View style={{ marginTop: 22 }}>
       <Txt bold size={19} style={{ color: th.text, paddingHorizontal: 18, marginBottom: 10 }}>{title}</Txt>
-      <FlatList horizontal data={data} keyExtractor={(v) => v.id} showsHorizontalScrollIndicator={false}
+      <FlatList horizontal data={data} extraData={tick} keyExtractor={(v) => v.id} showsHorizontalScrollIndicator={false}
         contentContainerStyle={{ paddingHorizontal: 16, gap: 10 }} initialNumToRender={4} windowSize={5}
         renderItem={({ item: v }) => (
           <Press onPress={() => onPress(v)} style={{ width: PW }}>
@@ -82,7 +86,7 @@ function Shelf({ title, data, th, onPress }) {
                 <View style={{ height: 3, width: `${Math.min(100, 100 * v.resume / v.dur)}%`, backgroundColor: '#e50914' }} />
               </View> : null}
             </View>
-            <Txt size={13} numberOfLines={2} style={{ color: th.text, marginTop: 6 }}>{v.title}</Txt>
+            <Txt size={13} numberOfLines={2} style={{ color: th.text, marginTop: 6 }}>{titleOf(v, lang)}</Txt>
           </Press>
         )} />
     </View>

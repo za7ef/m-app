@@ -11,7 +11,7 @@ import { Txt, Row, Press, Glass } from '../components/ui';
 import { Sheet } from '../components/PlayerSheet';
 import YtShort from '../components/YtShort';
 import ShortsTabs from '../components/ShortsTabs';
-import { likedList, seriesOf, loadShorts, shortsState, onShortsState, setProgress, toggleLike, toggleSaved, continueList, savedList, genreLabel } from '../shorts';
+import { toggleFollow, followedList, avatarOf, onAvatars, loadAvatars, titleOf, onTitles, translateTitles, likedList, seriesOf, loadShorts, shortsState, onShortsState, setProgress, toggleLike, toggleSaved, continueList, savedList, genreLabel } from '../shorts';
 import { t, getLang, isRTL } from '../i18n';
 
 const VIEW = { itemVisiblePercentThreshold: 60 };
@@ -32,6 +32,8 @@ export default function ShortsFeed() {
   const listRef = useRef(null);
   const anchor = useRef(p.start || null); // the story to open at
   useEffect(() => { loadShorts().then(setAll).catch(() => setAll([])); shortsState().then((s) => setSt({ ...s })); return onShortsState((s) => setSt({ ...s })); }, []);
+  const [tick, bump] = useState(0);
+  useEffect(() => { const a = onAvatars(() => bump((x) => x + 1)), b = onTitles(() => bump((x) => x + 1)); loadAvatars(); return () => { a(); b(); }; }, []);
   useEffect(() => { const sub = AppState.addEventListener('change', (x) => setAppOn(x === 'active')); return () => sub.remove(); }, []);
 
   const items = useMemo(() => {
@@ -40,7 +42,7 @@ export default function ShortsFeed() {
     if (genre) base = base.filter((v) => v.genres.includes(genre));
     if (tab === 'following') {
       // started, in «قائمتي», or liked
-      const extra = [...continueList(st), ...savedList(st), ...likedList(st, all)];
+      const extra = [...continueList(st, all), ...savedList(st, all), ...likedList(st, all), ...followedList(st, all)];
       const seen = new Set(); base = extra.filter((v) => !seen.has(v.id) && seen.add(v.id));
       if (!base.length) return [];
     } else {
@@ -55,7 +57,7 @@ export default function ShortsFeed() {
     if (a) {
       const i = base.findIndex((v) => v.id === a);
       if (i > 0) base = [base[i], ...base.slice(0, i), ...base.slice(i + 1)];
-      else if (i < 0) { const v = all.find((x) => x.id === a) || continueList(st).find((x) => x.id === a) || savedList(st).find((x) => x.id === a); if (v) base = [v, ...base]; }
+      else if (i < 0) { const v = all.find((x) => x.id === a) || continueList(st, all).find((x) => x.id === a) || savedList(st, all).find((x) => x.id === a); if (v) base = [v, ...base]; }
     }
     return base;
   }, [all, !!st, tab, genre]); // st changes (likes/progress) must not rebuild the list
@@ -64,6 +66,7 @@ export default function ShortsFeed() {
 
   const onViewable = useRef(({ viewableItems }) => { const v = viewableItems.find((x) => x.isViewable); if (v) { setIndex(v.index); anchor.current = v.item.id; } }).current;
   const lang = (getLang() || 'ar').split('-')[0];
+  useEffect(() => { if (items?.length) translateTitles(items, lang); }, [items, lang]);
 
   return (
     <View style={{ flex: 1, backgroundColor: '#000' }} onLayout={(e) => setH(e.nativeEvent.layout.height)}>
@@ -74,9 +77,9 @@ export default function ShortsFeed() {
             decelerationRate="fast" snapToInterval={h} snapToAlignment="start" disableIntervalMomentum
             getItemLayout={(_, i) => ({ length: h, offset: h * i, index: i })}
             windowSize={5} initialNumToRender={2} maxToRenderPerBatch={2} removeClippedSubviews={false}
-            onViewableItemsChanged={onViewable} viewabilityConfig={VIEW}
+            onViewableItemsChanged={onViewable} viewabilityConfig={VIEW} extraData={tick}
             renderItem={({ item, index: i }) => (
-              <Story v={item} h={h} lang={lang} live={Math.abs(i - index) <= 1} active={appOn && i === index} st={st}
+              <Story v={item} h={h} lang={lang} title={titleOf(item, lang)} av={avatarOf(item.cid)} live={Math.abs(i - index) <= 1} active={appOn && i === index} st={st}
                 onSimilar={() => setSimilar(item)}
                 onEnd={() => { if (i + 1 < items.length) listRef.current?.scrollToIndex({ index: i + 1, animated: true }); }} />
             )} />
@@ -94,7 +97,7 @@ export default function ShortsFeed() {
             <Row gap={10}>
               <Image source={{ uri: v.thumb }} style={{ width: 96, height: 54, borderRadius: 8 }} contentFit="cover" />
               <View style={{ flex: 1 }}>
-                <Txt size={14} numberOfLines={2} style={{ color: '#fff' }}>{v.title}</Txt>
+                <Txt size={14} numberOfLines={2} style={{ color: '#fff' }}>{titleOf(v, lang)}</Txt>
                 <Txt size={12} style={{ color: '#aaa', marginTop: 2 }}>{v.channel}</Txt>
               </View>
             </Row>
@@ -107,7 +110,7 @@ export default function ShortsFeed() {
 
 function fmt(sec) { sec = Math.max(0, Math.floor(sec || 0)); const hh = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, x = sec % 60; return (hh ? hh + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); }
 
-const Story = React.memo(function Story({ v: v0, h, lang, live, active, st, onSimilar, onEnd }) {
+const Story = React.memo(function Story({ v: v0, h, lang, title, av, live, active, st, onSimilar, onEnd }) {
   const series = useMemo(() => seriesOf(v0), [v0]);
   const [ep, setEp] = useState(0);
   const [epsOpen, setEpsOpen] = useState(false);
@@ -122,7 +125,7 @@ const Story = React.memo(function Story({ v: v0, h, lang, live, active, st, onSi
   const [barW, setBarW] = useState(1);
   const lastSave = useRef(0);
   const start = st?.prog?.[v.id]?.t || 0;
-  const liked = !!st?.likes?.[v.id], saved = !!st?.saved?.[v.id];
+  const liked = !!st?.likes?.[v.id], saved = !!st?.saved?.[v.id], followed = !!st?.follows?.[v.cid];
 
   useEffect(() => { if (active) { yt.current?.cmd('mute', !soundOn.v); setMuted(!soundOn.v); } yt.current?.cmd(active ? 'play' : 'pause'); if (!active) setPlaying(false); }, [active, live]);
   useEffect(() => { if (!live) { setShown(false); setPlaying(false); } }, [live]);
@@ -160,18 +163,25 @@ const Story = React.memo(function Story({ v: v0, h, lang, live, active, st, onSi
       {err ? <View style={s.center2} pointerEvents="none"><Txt style={{ color: '#ddd', textAlign: 'center', paddingHorizontal: 40 }}>{t('shUnavailable')}</Txt></View> : null}
 
       <LinearGradient colors={['transparent', 'rgba(0,0,0,0.85)']} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 260 }} pointerEvents="none" />
-      {/* side buttons */}
-      <View style={[{ position: 'absolute', bottom: insets.bottom + 150, alignItems: 'center', gap: 12 }, side]} pointerEvents="box-none">
-        <SideBtn icon={liked ? 'heart' : 'heart-outline'} color={liked ? '#ff3b5c' : '#fff'} label={t('shLike')} onPress={() => toggleLike(v)} />
+      {/* side rail (TikTok style): channel avatar with + (follow), then plain white filled icons with a shadow */}
+      <View style={[{ position: 'absolute', bottom: insets.bottom + 140, alignItems: 'center', gap: 14 }, side]} pointerEvents="box-none">
+        <Pressable onPress={() => toggleFollow(v)} hitSlop={6} style={{ alignItems: 'center', marginBottom: 6 }}>
+          <View style={[s.av, s.shadow]}>
+            {av ? <Image source={{ uri: av }} style={{ width: '100%', height: '100%' }} contentFit="cover" />
+              : <Txt bold size={18} style={{ color: '#fff' }}>{(v.channel || '?').slice(0, 1)}</Txt>}
+          </View>
+          <View style={[s.plus, followed && { backgroundColor: '#fff' }]}><Ionicons name={followed ? 'checkmark' : 'add'} size={14} color={followed ? '#e52b24' : '#fff'} /></View>
+        </Pressable>
+        <SideBtn icon="heart" color={liked ? '#ff2d55' : '#fff'} label={t('shLike')} onPress={() => toggleLike(v)} />
         <SideBtn icon="list" label={t('shEps')} onPress={() => setEpsOpen(true)} />
-        <SideBtn icon="albums-outline" label={t('shSimilar')} onPress={onSimilar} />
-        <SideBtn icon={saved ? 'checkmark' : 'add'} label={t('myList')} onPress={() => toggleSaved(v)} />
-        <SideBtn icon="arrow-redo-outline" label={t('shShare')} onPress={() => Share.share({ message: v.title + '\nhttps://youtu.be/' + v.id }).catch(() => {})} />
+        <SideBtn icon="albums" label={t('shSimilar')} onPress={onSimilar} />
+        <SideBtn icon="bookmark" color={saved ? '#ffcc00' : '#fff'} label={t('myList')} onPress={() => toggleSaved(v)} />
+        <SideBtn icon="arrow-redo" label={t('shShare')} onPress={() => Share.share({ message: v.title + '\nhttps://youtu.be/' + v.id }).catch(() => {})} />
       </View>
       {/* bottom info */}
       <View style={{ position: 'absolute', left: 16, right: 16, bottom: insets.bottom + 36 }} pointerEvents="box-none">
         <Txt bold size={15} style={{ color: '#fff' }}>{v.channel}</Txt>
-        <Txt size={14} numberOfLines={2} style={{ color: '#eee', marginTop: 4, marginEnd: 70 }}>{v.title}</Txt>
+        <Txt size={14} numberOfLines={2} style={{ color: '#eee', marginTop: 4, marginEnd: 70 }}>{series.episodes.length > 1 ? v.title : title}</Txt>
         <Row gap={6} style={{ marginTop: 8, flexWrap: 'wrap' }}>
           {v.genres.slice(0, 3).map((g) => <View key={g} style={s.chip}><Txt size={11} style={{ color: '#fff' }}>{genreLabel(g)}</Txt></View>)}
           {pos.d ? <Txt size={12} style={{ color: '#ccc', writingDirection: 'ltr' }}>{fmt(pos.t)} / {fmt(pos.d)}</Txt> : null}
@@ -182,7 +192,7 @@ const Story = React.memo(function Story({ v: v0, h, lang, live, active, st, onSi
         </Row>
       </View>
       <Sheet visible={epsOpen} onClose={() => setEpsOpen(false)} header={<View style={{ paddingHorizontal: 18, paddingVertical: 8 }}>
-        <Txt bold style={{ color: '#fff' }} numberOfLines={1}>{series.title}</Txt>
+        <Txt bold style={{ color: '#fff' }} numberOfLines={1}>{title}</Txt>
         <Txt size={12} style={{ color: '#aaa', marginTop: 2 }}>{series.channel} · {t('shEpCount', { n: series.episodes.length })}</Txt>
       </View>}>
         {series.episodes.map((e, k) => {
@@ -214,8 +224,8 @@ const Story = React.memo(function Story({ v: v0, h, lang, live, active, st, onSi
 function SideBtn({ icon, label, onPress, color = '#fff' }) {
   return (
     <Press onPress={onPress} style={{ alignItems: 'center' }}>
-      <Glass radius={24} interactive style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center' }}><Ionicons name={icon} size={24} color={color} /></Glass>
-      <Txt size={11} style={{ color: '#fff', marginTop: 3, textShadowColor: '#000', textShadowRadius: 3 }}>{label}</Txt>
+      <Ionicons name={icon} size={32} color={color} style={s.iconShadow} />
+      <Txt size={11} bold style={{ color: '#fff', marginTop: 2, textShadowColor: 'rgba(0,0,0,0.7)', textShadowRadius: 3, textShadowOffset: { width: 0, height: 1 } }}>{label}</Txt>
     </Press>
   );
 }
@@ -224,5 +234,9 @@ const s = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   center2: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, alignItems: 'center', justifyContent: 'center' },
   top: { position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10 },
+  av: { width: 46, height: 46, borderRadius: 23, borderWidth: 1.5, borderColor: '#fff', overflow: 'hidden', backgroundColor: '#333', alignItems: 'center', justifyContent: 'center' },
+  plus: { position: 'absolute', bottom: -8, width: 20, height: 20, borderRadius: 10, backgroundColor: '#e52b24', alignItems: 'center', justifyContent: 'center' },
+  shadow: { shadowColor: '#000', shadowOpacity: 0.35, shadowRadius: 4, shadowOffset: { width: 0, height: 1 }, elevation: 3 },
+  iconShadow: { textShadowColor: 'rgba(0,0,0,0.45)', textShadowRadius: 4, textShadowOffset: { width: 0, height: 1 } },
   chip: { backgroundColor: 'rgba(255,255,255,0.18)', borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3 },
 });

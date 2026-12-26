@@ -162,7 +162,7 @@ async function googleNumbered(items, lang) { // items: [[n, text]] -> Map n -> t
   await flush();
   return got;
 }
-async function googleBatch(texts, lang) {
+export async function googleBatch(texts, lang) {
   const items = texts.map((t, i) => [i + 1, t]);
   const got = await googleNumbered(items, lang);
   const miss = items.filter(([n]) => !got.get(n));
