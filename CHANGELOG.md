@@ -1,5 +1,9 @@
 # سجل التغييرات / Changelog
 
+## 1.4.36 — 2026-12-26
+
+- pickTranslateSource: الخيار forceTranslate يستبعد ملفات لغة الهدف؛ تستخدمه أزرار Google/Gemini في VidApiSubs. مسار الترجمة التلقائية في المشغّل الأساسي بلا تغيير.
+
 ## 1.4.35 — 2026-12-26
 
 - subtrans: pickTranslateSource(list, target): ملف بلغة الهدف ← يُعرض مباشرة؛ وإلا en ثم es, fr, pt, de, it, tr, nl, ru, pl, ro, id ثم أي لغة، والأكثر تنزيلًا أولًا.

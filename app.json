@@ -2,7 +2,7 @@
   "expo": {
     "name": "Sahra",
     "slug": "m-app",
-    "version": "1.4.35",
+    "version": "1.4.36",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "scheme": [
@@ -32,7 +32,7 @@
         },
         "CFBundleDisplayName": "Sahra"
       },
-      "buildNumber": "1435"
+      "buildNumber": "1436"
     },
     "plugins": [
       "expo-router",
@@ -62,7 +62,7 @@
     ],
     "android": {
       "package": "com.za7ef.mapp",
-      "versionCode": 1435,
+      "versionCode": 1436,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-fg.png",
         "monochromeImage": "./assets/adaptive-mono.png",

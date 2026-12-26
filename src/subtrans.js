@@ -86,13 +86,14 @@ const L2 = { ara: 'ar', eng: 'en', spa: 'es', fre: 'fr', fra: 'fr', tur: 'tr', p
 const norm = (l) => { const x = String(l || '').toLowerCase().split(/[-_]/)[0]; return L2[x] || x; };
 const SRC_PREF = ['en', 'es', 'fr', 'pt', 'de', 'it', 'tr', 'nl', 'ru', 'pl', 'ro', 'id'];
 const dlOf = (x) => +(x.downloads ?? x.download_count ?? x.downloadCount ?? x.dl ?? 0) || 0;
-export function pickTranslateSource(list, target = 'ar') {
+// opts.forceTranslate: never return the target-language file (explicit Google/Gemini choice)
+export function pickTranslateSource(list, target = 'ar', opts = {}) {
   const L = (list || []).map((x, i) => ({ x, i, l: norm(x.lang) })).filter((o) => o.x && o.x.url && o.l);
   const byDl = (a, b) => dlOf(b.x) - dlOf(a.x) || a.i - b.i;
   const direct = L.filter((o) => o.l === norm(target)).sort(byDl)[0];
-  if (direct) return { sub: direct.x, direct: true };
+  if (direct && !opts.forceTranslate) return { sub: direct.x, direct: true };
   const rank = (l) => { const i = SRC_PREF.indexOf(l); return i < 0 ? 99 : i; };
-  const src = L.sort((a, b) => rank(a.l) - rank(b.l) || byDl(a, b))[0];
+  const src = L.filter((o) => o.l !== norm(target)).sort((a, b) => rank(a.l) - rank(b.l) || byDl(a, b))[0];
   return src ? { sub: src.x, direct: false } : null;
 }
 

@@ -95,9 +95,8 @@ const VidApiSubs = forwardRef(function VidApiSubs({ type, videoId, addons, setti
 
   // machine translation of the chosen English file (Google: no key; Gemini: the user's own key)
   const chooseTr = useCallback((engine) => {
-    const pk = pickTranslateSource(list, trTarget());
+    const pk = pickTranslateSource(list, trTarget(), { forceTranslate: true });
     if (!pk) { notice(t('trNoEnglish')); return; }
-    if (pk.direct) { setOpen(false); setLevel(null); setAskKey(false); choose(pk.sub); return; } // already in the target language
     if (engine === 'gemini' && !settings.geminiKey) { setAskKey(true); setKeyErr(null); return; }
     setTrEng(engine); setOpen(false); setLevel(null); setAskKey(false);
     choose({ ...pk.sub, __tr: engine });
@@ -129,10 +128,9 @@ const VidApiSubs = forwardRef(function VidApiSubs({ type, videoId, addons, setti
     if (!r.ok) { setKeyErr(r.code === 'key' ? t('trErr_key') : t('trErr_network')); return; }
     setSetting('geminiKey', k); setSetting('geminiModel', r.model);
     setKeyDraft(''); setAskKey(false);
-    const pk = pickTranslateSource(list, trTarget());
+    const pk = pickTranslateSource(list, trTarget(), { forceTranslate: true });
     if (!pk) { notice(t('trNoEnglish')); return; }
     setOpen(false); setLevel(null);
-    if (pk.direct) { choose(pk.sub); return; }
     setTrEng('gemini'); choose({ ...pk.sub, __tr: 'gemini' });
   };
 
