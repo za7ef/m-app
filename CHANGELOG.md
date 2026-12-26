@@ -4,6 +4,7 @@
 
 - shorts: translateTitles/titleOf — ترجمة العناوين عبر googleBatch (gtx، أسطر مرقّمة، 100 عنوان للطلب)، مخبأة في AsyncStorage `shorts.titles.v1` لكل id+lang (حد 3000).
 - shorts: الشريط الجانبي بأسلوب TikTok + صورة القناة (og:image، مخبأة 7 أيام في `shorts.avatars.v1`) + toggleFollow/followedList لتبويب «متابَعة».
+- shorts: صفحة القناة `app/channel.js`، صف القنوات المتابَعة في soon.js، ومكوّن FollowBtn في عناوين صفوف القنوات.
 - shorts: freshV — اللقطات المحفوظة (prog/saved/likes) تأخذ التصنيف من الخلاصة الحالية أو تعيد حسابه؛ CACHE → `shorts.feed.v2`.
 
 ## 1.4.38 — 2026-12-26
