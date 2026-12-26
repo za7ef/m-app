@@ -180,9 +180,9 @@ const Story = React.memo(function Story({ v: v0, h, lang, live, active, st, onSi
           {v.genres.slice(0, 3).map((g) => <View key={g} style={s.chip}><Txt size={11} style={{ color: '#fff' }}>{genreLabel(g)}</Txt></View>)}
           {pos.d ? <Txt size={12} style={{ color: '#ccc', writingDirection: 'ltr' }}>{fmt(pos.t)} / {fmt(pos.d)}</Txt> : null}
           <View style={{ flex: 1 }} />
-          <Pressable onPress={() => setEpsOpen(true)} hitSlop={8} style={[s.chip, { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 5 }]}>
+          {series.episodes.length > 1 ? <Pressable onPress={() => setEpsOpen(true)} hitSlop={8} style={[s.chip, { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 5 }]}>
             <Ionicons name="list" size={14} color="#fff" /><Txt size={12} bold style={{ color: '#fff' }}>{t('shAllEps')}</Txt>
-          </Pressable>
+          </Pressable> : null}
         </Row>
       </View>
       <Sheet visible={epsOpen} onClose={() => setEpsOpen(false)} header={<View style={{ paddingHorizontal: 18, paddingVertical: 8 }}>
