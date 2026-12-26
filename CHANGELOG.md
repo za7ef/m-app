@@ -4,6 +4,7 @@
 
 - HIDE_NATIVE_CUES_JS (كل الإطارات): فحص نص الصفحة (MutationObserver + كل ثانية) لعبارات الفشل كسطر كامل (Vidora «No streams found» و«couldn't find any working sources»، Viduki «Not Available»، BingeAPI «could not be found»، 404، no sources…) ثم رسالة fail؛ الجسر يمرّر fail من الإطارات الداخلية.
 - مهلة الصفحة الصامتة 8 ث بدل 20 ث.
+- Android: الأزرار أعلى الشاشة في الوضع الأفقي (btnTop)؛ إخفاء كامل بعد 3 ث وإظهار باللمس عبر onTouchStart على الغلاف (الحقن في Android للإطار الرئيسي فقط)؛ StatusBar hidden وexpo-navigation-bar (setVisibilityAsync hidden) أثناء المشغّل.
 
 ## 1.4.32 — 2026-12-26
 

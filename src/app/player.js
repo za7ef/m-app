@@ -22,6 +22,7 @@ import { Image } from 'expo-image';
 import { WebView } from 'react-native-webview';
 import VidApiSubs from '../components/VidApiSubs';
 import { Sheet, Opt } from '../components/PlayerSheet';
+import { StatusBar } from 'expo-status-bar';
 import { VIDAPI_BRIDGE_JS, HIDE_NATIVE_CUES_JS, parseVidApiMsg } from '../vidapi';
 import { providerById, providerName, isEmbedNav, precheck } from '../embeds';
 import { movieHash, rankSubs, getDelay, saveDelay, subKeyOf } from '../subtools';
@@ -54,6 +55,13 @@ export default function Player() {
   const s = sess || {};
   const [embedFailed, setEmbedFailed] = useState(false);
   useEffect(() => { setEmbedFailed(false); }, [s.embedUrl]);
+  // Android: immersive while the direct-source player is open (status + navigation bar hidden; a swipe shows them briefly)
+  useEffect(() => {
+    if (!s.embedUrl || Platform.OS !== 'android') return;
+    const NavigationBar = require('expo-navigation-bar'); // Android-only module: loaded only on Android
+    NavigationBar.setVisibilityAsync('hidden').catch(() => {});
+    return () => { NavigationBar.setVisibilityAsync('visible').catch(() => {}); };
+  }, [s.embedUrl]);
   // VidAPI screen: Android hardware back always closes the player
   useEffect(() => {
     if (!s.embedUrl || Platform.OS !== 'android') return;
@@ -150,7 +158,7 @@ export default function Player() {
     backTimer.current = setTimeout(() => { backOp.value = withTiming(0, { duration: 400 }); backVis.current = false; }, 3000);
   }, []);
   // a tap on a faded (invisible) button only reveals it; the next tap acts (Android keeps them faintly visible: acts at once)
-  const whenShown = (fn) => () => { if (Platform.OS !== 'android' && !backVis.current) { showBack(); return; } fn(); };
+  const whenShown = (fn) => () => { if (!backVis.current) { showBack(); return; } fn(); }; // same on both platforms since 1.4.33
   useEffect(() => { if (s.embedUrl) showBack(); return () => clearTimeout(backTimer.current); }, [landscape, s.embedUrl]); // also on rotate
   showBackRef.current = showBack;
   // our own rotate button (instead of their fullscreen, which opens Apple's player on iPhone)
@@ -161,7 +169,9 @@ export default function Player() {
   }, [landscape, showBack]);
   toggleRotateRef.current = toggleRotate;
   const AND = Platform.OS === 'android';
-  const backSt = useAnimatedStyle(() => ({ opacity: AND ? Math.max(0.45, backOp.value) : backOp.value }));
+  // Android landscape: the buttons sit at the top edge (they were 60 pt down, a third of the screen in landscape)
+  const btnTop = AND && landscape ? Math.max(insets.top, 6) + 6 : (landscape ? Math.max(insets.top, 8) : insets.top) + 60;
+  const backSt = useAnimatedStyle(() => ({ opacity: backOp.value }));
   const stripPan = useMemo(() => PanResponder.create({
     onStartShouldSetPanResponder: () => true,
     onPanResponderGrant: () => showBack(),
@@ -598,8 +608,9 @@ export default function Player() {
       <View style={[styles.black, pad]}>
         {settings.keepAwake ? <KeepAwake /> : null}
 
+        {AND ? <StatusBar hidden /> : null}
         {!embedFailed ? (
-          <View style={{ flex: 1 }}>
+          <View style={{ flex: 1 }} onTouchStart={() => { showBackRef.current?.(); if (!hasClockRef.current) armFail(); }}>
           {/* Mounted only once the first provider URL is known, and never remounted (no key change): on iOS, tearing a
               WKWebView down while its navigation decision is still pending in JS is a native crash (1.4.30/1.4.31). */}
           {embedSrc ? <WebView
@@ -642,22 +653,22 @@ export default function Player() {
           </View>
         )}
         {/* back button: hidden until the screen is touched (or the phone rotates), fades after 3 s */}
-        <Animated.View style={[{ position: 'absolute', zIndex: 50, elevation: 50, top: (landscape ? Math.max(insets.top, 8) : insets.top) + 60, left: Math.max(insets.left, 8) + 6 }, backSt]}>
+        <Animated.View style={[{ position: 'absolute', zIndex: 50, elevation: 50, top: btnTop, left: Math.max(insets.left, 8) + 6 }, backSt]}>
           <Pressable onPress={whenShown(embedBack)} hitSlop={10} style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' }}>
             <Ionicons name="chevron-back" size={24} color="#fff" />
           </Pressable>
         </Animated.View>
         {toast ? (
-          <View pointerEvents="none" style={{ position: 'absolute', zIndex: 60, elevation: 60, top: (landscape ? Math.max(insets.top, 8) : insets.top) + 108, alignSelf: 'center', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 16, backgroundColor: 'rgba(0,0,0,0.7)' }}>
+          <View pointerEvents="none" style={{ position: 'absolute', zIndex: 60, elevation: 60, top: btnTop + 48, alignSelf: 'center', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 16, backgroundColor: 'rgba(0,0,0,0.7)' }}>
             <Txt style={{ color: '#fff', fontSize: 13 }}>{toast}</Txt>
           </View>
         ) : null}
-        {hasClock && !embedFailed ? <Animated.View style={[{ position: 'absolute', zIndex: 50, elevation: 50, top: (landscape ? Math.max(insets.top, 8) : insets.top) + 60, right: Math.max(insets.right, 8) + 52 }, backSt]}>
+        {hasClock && !embedFailed ? <Animated.View style={[{ position: 'absolute', zIndex: 50, elevation: 50, top: btnTop, right: Math.max(insets.right, 8) + 52 }, backSt]}>
           <Pressable onPress={whenShown(() => vaSubs.current?.openPicker())} hitSlop={10} style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' }}>
             <Ionicons name="text" size={19} color="#fff" />
           </Pressable>
         </Animated.View> : null}
-        <Animated.View style={[{ position: 'absolute', zIndex: 50, elevation: 50, top: (landscape ? Math.max(insets.top, 8) : insets.top) + 60, right: Math.max(insets.right, 8) + 6 }, backSt]}>
+        <Animated.View style={[{ position: 'absolute', zIndex: 50, elevation: 50, top: btnTop, right: Math.max(insets.right, 8) + 6 }, backSt]}>
           <Pressable onPress={whenShown(() => toggleRotate(false))} onLongPress={() => Alert.alert(providerName(prov), vaDbg.current ? `captions: ${vaDbg.current.cap}\nbar: ${vaDbg.current.bar}` : 'no match yet')} hitSlop={10} style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' }}>
             <Ionicons name={landscape ? 'contract-outline' : 'expand-outline'} size={20} color="#fff" />
           </Pressable>
