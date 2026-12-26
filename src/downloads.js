@@ -418,8 +418,8 @@ async function translateSavedInner(id) {
   const tr = await new Promise((resolve) => {
     let map = {};
     const c = createTranslator({ cues, lang: app, engine, apiKey: st.geminiKey, model: st.geminiModel, cacheId: String(sub.id || sub.url),
-      onUpdate: (m, p) => { map = m; if (p.total && p.done >= p.total) { c.stop(); resolve({ ...map, __complete: true }); } },
-      onError: (e) => { if (e === 'key') { c.stop(); resolve(map); } } });
+      onUpdate: (m, p) => { map = m; if (p.total && p.done >= p.total) { c.stop(); resolve({ ...map, __complete: true }); } else if (p.total && p.done + (p.gaveUp || 0) >= p.total) { c.stop(); resolve(map); } },
+      onError: (e) => { if (e === 'key' || e === 'failed') { c.stop(); resolve(map); } } });
     c.focus(0);
     setTimeout(() => { c.stop(); resolve(map); }, 10 * 60000);
   });

@@ -178,8 +178,9 @@ export function createTranslator({ cues, lang, engine, apiKey, model, cacheId, o
   let saveT = null;
   let good = 0, bad = 0; // batches translated / skipped this session (all skipped -> 'failed')
   let repicked = false;
+  const failedB = {}; // batch -> attempts that came back unusable (not counted as done)
 
-  const progress = () => ({ done: done.filter(Boolean).length, total: nb });
+  const progress = () => ({ done: done.filter(Boolean).length, total: nb, failed: Object.keys(failedB).filter((b) => !done[b]).length, gaveUp: Object.keys(failedB).filter((b) => !done[b] && failedB[b] >= 3).length });
   const emit = () => onUpdate && onUpdate({ ...tr }, progress());
   const save = () => {
     clearTimeout(saveT);
@@ -210,7 +211,7 @@ export function createTranslator({ cues, lang, engine, apiKey, model, cacheId, o
         out.forEach((t, i) => { if (t) tr[from + i] = t; });
         done[b] = true;
         if (queue[0] === b) queue.shift();
-        backoff = 0; good++;
+        backoff = 0; good++; delete failedB[b];
         onError && onError(null);
         emit(); save();
         if (engine === 'google') await sleep(GOOGLE_GAP);
@@ -228,7 +229,9 @@ export function createTranslator({ cues, lang, engine, apiKey, model, cacheId, o
         onError && onError(code);
         if (code === 'key') { stopped = true; break; } // nothing to retry until the key is fixed
         if (code === 'bad') { // skip a batch the model mangled; original text stays
-          done[b] = true; queue.shift(); bad++; emit();
+          queue.shift(); bad++; failedB[b] = (failedB[b] || 0) + 1;
+          if (failedB[b] < 3) queue.push(b); // retry later, after the rest
+          emit();
           if (!good && (bad >= 3 || !queue.length)) { onError && onError('failed'); stopped = true; break; } // nothing works: tell the user
           continue;
         }
@@ -260,7 +263,7 @@ export function createTranslator({ cues, lang, engine, apiKey, model, cacheId, o
       const at = Math.max(0, cues.findIndex((c) => c.end >= pos));
       const b = Math.floor(at / size);
       const t0 = Date.now();
-      while (!stopped && !done[b] && Date.now() - t0 < ms) await sleep(250);
+      while (!stopped && !done[b] && !(failedB[b] >= 3) && Date.now() - t0 < ms) await sleep(250);
     },
     retry() { if (stopped) return; run(); },
     stop() { stopped = true; clearTimeout(saveT); AsyncStorage.setItem(ck, JSON.stringify({ tr, done })).catch(() => {}); },

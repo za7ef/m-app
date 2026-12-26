@@ -158,7 +158,7 @@ const VidApiSubs = forwardRef(function VidApiSubs({ type, videoId, addons, setti
       <View pointerEvents="none" onLayout={(e) => setHeight(e.nativeEvent.layout.height)} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 45, elevation: 45 }}>
       {trEng && trProg && trProg.total && trProg.done < trProg.total || trMsg ? (
         <View pointerEvents="none" style={{ position: 'absolute', top: 14, alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14, backgroundColor: 'rgba(0,0,0,0.65)' }}>
-          <Text style={{ color: '#fff', fontSize: 13 }}>{trMsg || t('trPct').replace('{n}', String(Math.round(100 * trProg.done / trProg.total)))}</Text>
+          <Text style={{ color: '#fff', fontSize: 13 }}>{trMsg || t('trPct').replace('{n}', String(Math.round(100 * trProg.done / trProg.total))) + (trProg.failed ? ' · ' + t('trFailedN', { n: trProg.failed }) : '')}</Text>
         </View>
       ) : null}
       {sel && text ? (

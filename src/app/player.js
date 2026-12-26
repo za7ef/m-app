@@ -902,7 +902,7 @@ function SubTools({ delay, setDelay, cur, cues, syncAt, setSyncAt, hasSub, canNe
               {engine === 'gemini' && !hasKey ? (
                 <Press onPress={onOpenSettings}><Txt size={13} style={{ color: '#fff', marginTop: 8, textDecorationLine: 'underline' }}>{t('geminiNeedKey')}</Txt></Press>
               ) : null}
-              {prog && prog.total ? <Txt size={12} style={{ color: '#aaa', marginTop: 6 }}>{t('trProgress', { n: Math.round((prog.done / prog.total) * 100) })}</Txt> : null}
+              {prog && prog.total ? <Txt size={12} style={{ color: '#aaa', marginTop: 6 }}>{t('trProgress', { n: Math.round((prog.done / prog.total) * 100) }) + (prog.failed ? ' · ' + t('trFailedN', { n: prog.failed }) : '')}</Txt> : null}
               {err && err !== 'noKey' ? (
                 <Row gap={8} style={{ marginTop: 6 }}>
                   <Txt size={13} style={{ color: '#FF9F0A', flex: 1 }}>{t('trErr_' + err)}</Txt>
