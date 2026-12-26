@@ -102,10 +102,17 @@ let saveT = null;
 function persist() { subs.forEach((f) => f(state)); clearTimeout(saveT); saveT = setTimeout(() => AsyncStorage.setItem(ST, JSON.stringify(state)).catch(() => {}), 800); }
 export async function shortsState() { return ensure(); }
 export function onShortsState(f) { subs.add(f); return () => subs.delete(f); }
+// A series: { id, title, channel, episodes: [{ id, title }] }. Today every story is one full video, so a series
+// with one episode; a later source (e.g. a YouTube playlist) can set v.series with more episodes.
+export function seriesOf(v) {
+  if (v?.series?.episodes?.length) return v.series;
+  return { id: v.id, title: v.title, channel: v.channel, episodes: [{ id: v.id, title: v.title }] };
+}
+
 export async function setProgress(v, t, d) {
   await ensure();
   if (!d || t < 5) return;
-  if (t > d - 20) delete state.prog[v.id]; // finished
+  if (t > d - 20) { delete state.prog[v.id]; (state.done || (state.done = {}))[v.id] = 1; } // finished
   else state.prog[v.id] = { t: Math.floor(t), d: Math.floor(d), at: Date.now(), v: { id: v.id, title: v.title, channel: v.channel, cid: v.cid, thumb: v.thumb, genres: v.genres } };
   persist();
 }

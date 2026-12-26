@@ -10,7 +10,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Txt, Row, Press, Glass } from '../components/ui';
 import { Sheet } from '../components/PlayerSheet';
 import YtShort from '../components/YtShort';
-import { loadShorts, shortsState, onShortsState, setProgress, toggleLike, toggleSaved, continueList, savedList, genreLabel } from '../shorts';
+import { seriesOf, loadShorts, shortsState, onShortsState, setProgress, toggleLike, toggleSaved, continueList, savedList, genreLabel } from '../shorts';
 import { t, getLang, isRTL } from '../i18n';
 
 const VIEW = { itemVisiblePercentThreshold: 60 };
@@ -70,7 +70,8 @@ export default function ShortsFeed() {
             onViewableItemsChanged={onViewable} viewabilityConfig={VIEW}
             renderItem={({ item, index: i }) => (
               <Story v={item} h={h} lang={lang} live={Math.abs(i - index) <= 1} active={appOn && i === index} st={st}
-                onSimilar={() => setSimilar(item)} />
+                onSimilar={() => setSimilar(item)}
+                onEnd={() => { if (i + 1 < items.length) listRef.current?.scrollToIndex({ index: i + 1, animated: true }); }} />
             )} />
         )}
       {/* top: close + tabs */}
@@ -110,7 +111,11 @@ export default function ShortsFeed() {
 
 function fmt(sec) { sec = Math.max(0, Math.floor(sec || 0)); const hh = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, x = sec % 60; return (hh ? hh + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); }
 
-const Story = React.memo(function Story({ v, h, lang, live, active, st, onSimilar }) {
+const Story = React.memo(function Story({ v: v0, h, lang, live, active, st, onSimilar, onEnd }) {
+  const series = useMemo(() => seriesOf(v0), [v0]);
+  const [ep, setEp] = useState(0);
+  const [epsOpen, setEpsOpen] = useState(false);
+  const v = useMemo(() => ({ ...v0, id: series.episodes[ep].id, title: series.episodes.length > 1 ? series.episodes[ep].title || v0.title : v0.title }), [v0, series, ep]);
   const insets = useSafeAreaInsets();
   const yt = useRef(null);
   const [playing, setPlaying] = useState(false);
@@ -120,7 +125,7 @@ const Story = React.memo(function Story({ v, h, lang, live, active, st, onSimila
   const [err, setErr] = useState(null);
   const [barW, setBarW] = useState(1);
   const lastSave = useRef(0);
-  const start = useRef(st?.prog?.[v.id]?.t || 0).current;
+  const start = st?.prog?.[v.id]?.t || 0;
   const liked = !!st?.likes?.[v.id], saved = !!st?.saved?.[v.id];
 
   useEffect(() => { if (active) { yt.current?.cmd('mute', !soundOn.v); setMuted(!soundOn.v); } yt.current?.cmd(active ? 'play' : 'pause'); if (!active) setPlaying(false); }, [active, live]);
@@ -129,13 +134,17 @@ const Story = React.memo(function Story({ v, h, lang, live, active, st, onSimila
   const onMsg = useCallback((m) => {
     if (m.ready && active) yt.current?.cmd('play');
     if (m.st != null) { setPlaying(m.st === 1); if (m.st === 1) setShown(true); }
+    if (m.st === 0) { // ended: next episode of this series, else the next story
+      setProgress(v, pos.d || 1, pos.d || 1);
+      if (ep + 1 < series.episodes.length) { setShown(false); setPos({ t: 0, d: 0 }); setEp(ep + 1); } else onEnd && onEnd();
+    }
     if (m.forcedMute) { setMuted(true); soundOn.v = false; }
     if (m.err != null) setErr(m.err);
     if (m.t != null) {
       setPos({ t: m.t, d: m.d || 0 });
       if (Date.now() - lastSave.current > 5000) { lastSave.current = Date.now(); setProgress(v, m.t, m.d); }
     }
-  }, [active, v]);
+  }, [active, v, ep, series, pos.d, onEnd]);
 
   const tap = () => { if (muted) { setMuted(false); soundOn.v = true; yt.current?.cmd('mute', false); return; } yt.current?.cmd('toggle'); };
   const side = isRTL() ? { left: 10 } : { right: 10 };
@@ -146,7 +155,7 @@ const Story = React.memo(function Story({ v, h, lang, live, active, st, onSimila
       {/* the player sits below the status bar and our tabs and above our title area, so YouTube's own overlays
           (title, channel, disclosure labels, logo) are never under our UI. Black until it plays: no poster. */}
       {live && !err ? <View style={{ position: 'absolute', left: 0, right: 0, top: insets.top + 52, bottom: insets.bottom + 128, opacity: shown ? 1 : 0 }} pointerEvents="none">
-        <YtShort ref={yt} id={v.id} start={start} lang={lang} muted={!soundOn.v} onMsg={onMsg} />
+        <YtShort key={v.id} ref={yt} id={v.id} start={start} lang={lang} muted={!soundOn.v} onMsg={onMsg} />
       </View> : null}
       <Pressable style={StyleSheet.absoluteFill} onPress={tap} />
       {!playing && shown && !err ? <View style={s.center2} pointerEvents="none"><Ionicons name="play" size={64} color="rgba(255,255,255,0.85)" /></View> : null}
@@ -158,6 +167,7 @@ const Story = React.memo(function Story({ v, h, lang, live, active, st, onSimila
       {/* side buttons */}
       <View style={[{ position: 'absolute', bottom: insets.bottom + 150, alignItems: 'center', gap: 12 }, side]} pointerEvents="box-none">
         <SideBtn icon={liked ? 'heart' : 'heart-outline'} color={liked ? '#ff3b5c' : '#fff'} label={t('shLike')} onPress={() => toggleLike(v)} />
+        <SideBtn icon="list" label={t('shEps')} onPress={() => setEpsOpen(true)} />
         <SideBtn icon="albums-outline" label={t('shSimilar')} onPress={onSimilar} />
         <SideBtn icon={saved ? 'checkmark' : 'add'} label={t('myList')} onPress={() => toggleSaved(v)} />
         <SideBtn icon="arrow-redo-outline" label={t('shShare')} onPress={() => Share.share({ message: v.title + '\nhttps://youtu.be/' + v.id }).catch(() => {})} />
@@ -169,8 +179,32 @@ const Story = React.memo(function Story({ v, h, lang, live, active, st, onSimila
         <Row gap={6} style={{ marginTop: 8, flexWrap: 'wrap' }}>
           {v.genres.slice(0, 3).map((g) => <View key={g} style={s.chip}><Txt size={11} style={{ color: '#fff' }}>{genreLabel(g)}</Txt></View>)}
           {pos.d ? <Txt size={12} style={{ color: '#ccc', writingDirection: 'ltr' }}>{fmt(pos.t)} / {fmt(pos.d)}</Txt> : null}
+          <View style={{ flex: 1 }} />
+          <Pressable onPress={() => setEpsOpen(true)} hitSlop={8} style={[s.chip, { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 5 }]}>
+            <Ionicons name="list" size={14} color="#fff" /><Txt size={12} bold style={{ color: '#fff' }}>{t('shAllEps')}</Txt>
+          </Pressable>
         </Row>
       </View>
+      <Sheet visible={epsOpen} onClose={() => setEpsOpen(false)} header={<View style={{ paddingHorizontal: 18, paddingVertical: 8 }}>
+        <Txt bold style={{ color: '#fff' }} numberOfLines={1}>{series.title}</Txt>
+        <Txt size={12} style={{ color: '#aaa', marginTop: 2 }}>{series.channel} · {t('shEpCount', { n: series.episodes.length })}</Txt>
+      </View>}>
+        {series.episodes.map((e, k) => {
+          const pg = st?.prog?.[e.id], fin = !!st?.done?.[e.id], f = k === ep && pos.d ? pos.t / pos.d : pg ? pg.t / pg.d : fin ? 1 : 0;
+          return (
+            <Pressable key={e.id} onPress={() => { setEpsOpen(false); if (k !== ep) { setShown(false); setPos({ t: 0, d: 0 }); setEp(k); } }} style={{ paddingVertical: 10, paddingHorizontal: 18 }}>
+              <Row gap={10}>
+                <Ionicons name={k === ep ? 'play-circle' : fin ? 'checkmark-circle' : 'play-circle-outline'} size={22} color={k === ep ? '#e52b24' : '#fff'} />
+                <View style={{ flex: 1 }}>
+                  <Txt size={15} bold={k === ep} style={{ color: '#fff' }}>{t('episode', { n: k + 1 })}</Txt>
+                  <View style={{ height: 3, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.15)', marginTop: 6 }}><View style={{ height: 3, borderRadius: 2, width: `${Math.round(Math.min(1, f) * 100)}%`, backgroundColor: '#e52b24' }} /></View>
+                </View>
+              </Row>
+            </Pressable>
+          );
+        })}
+        {series.episodes.length === 1 ? <Txt size={12} style={{ color: '#aaa', paddingHorizontal: 18, paddingTop: 4, paddingBottom: 8 }}>{t('shFullStory')}</Txt> : null}
+      </Sheet>
       {/* progress (tap to seek) */}
       <Pressable onLayout={(e) => setBarW(e.nativeEvent.layout.width || 1)} hitSlop={{ top: 14, bottom: 10 }}
         onPress={(e) => { if (pos.d) { let f = e.nativeEvent.locationX / barW; if (isRTL()) f = 1 - f; yt.current?.cmd('seek', Math.max(0, Math.min(1, f)) * pos.d); } }}

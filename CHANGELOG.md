@@ -7,6 +7,7 @@
 - title: ضغطة مطوّلة (اهتزاز) على التشغيل/الحلقة تفتح قائمة المزوّدين في الوضع المباشر أو قائمة المصادر في غيره؛ session.manual يوقف التبديل التلقائي، والمشغّل يعرض رسالة فشل مع «جرّب التالي»/«انتظر».
 - subtrans: geminiCall مشترك بين الفحص والترجمة؛ thinkingBudget:0 لـ 2.x وthinkingLevel:'minimal' لـ 3.x؛ 400 يذكر thinking = إعادة بدون thinkingConfig.
 - shorts: إزالة الصورة المصغّرة؛ تجهيز مسبق (تشغيل صامت ثم إيقاف عند start) للمشغّلات غير النشطة؛ تذكّر الصوت للجلسة؛ المشغّل بين insets.top+52 وinsets.bottom+128؛ iv_load_policy=3 وmodestbranding؛ كلمات رومانسية أكثر وتجاهل «horror game/final boss» كرعب؛ «لك».
+- shorts: seriesOf(v) {id,title,channel,episodes} (حلقة واحدة الآن، جاهز لقوائم التشغيل)، ورقة «كل الحلقات» بتقدّم كل حلقة، state.done، انتقال تلقائي عند st=0.
 - embeds.js: grace مقاس — VidAPI 2.5 ث، Vidora 2.5 ث، BingeAPI 3.5 ث، Viduki 4.5 ث.
 
 ## 1.4.37 — 2026-12-26
