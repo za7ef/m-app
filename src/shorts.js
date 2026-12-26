@@ -21,7 +21,7 @@ export const CHANNELS = [
 // genres from English title/description keywords, several allowed; nothing matched -> 'misc'
 export const GENRES = [
   ['action', 'أكشن', /\b(fight|fighter|martial|kung ?fu|sword|warrior|war|soldier|army|mercenar|assassin|killer|gun|battle|dragon|god of|supreme|ss+-?rank|cultivat|power|system|awaken|mage|magic|superpower|bodyguard|special forces|commander)/i],
-  ['romance', 'رومانسي', /\b(love|loved|lover|kiss|marr(y|ied|iage)|wedding|bride|groom|husband|wife|fianc|dating|fake date|crush|romance|obsess|pregnan)/i],
+  ['romance', 'رومانسي', /\b(love|loved|lover|kiss|marr(y|ied|iage)|wedding|bride|groom|husband|wife|fianc|dating|fake date|crush|romance|obsess|pregnan|flirt|ceo|billionaire|alpha|luna|mate|heartbreak|divorce|ex-?wife|ex-?husband|sweetheart|in love|won'?t let (me|her) go)/i],
   ['horror', 'رعب', /\b(horror|ghost|haunt|demon|curse|zombie|vampire|undead|monster|nightmare|possess|exorc|creep|dead body|corpse)/i],
   ['revenge', 'انتقام', /\b(reveng|betray|cheat|framed|expos|pay the price|regret|mocked|humiliat|slap|begged|took (my|your)|fooled|ruin|payback|reborn)/i],
   ['fantasy', 'خيال', /\b(alpha|wolf|lycan|werewolf|mermaid|fairy|witch|immortal|time[- ]?travel|reincarnat|reborn|transmigr|king|queen|princess|prince|duke|palace|empire|genie|santa|magic)/i],
@@ -34,7 +34,11 @@ export const genreLabel = (k) => (GENRES.find((g) => g[0] === k) || (k === 'ai' 
 
 function genresOf(title, desc, ai) {
   const txt = title + ' ' + String(desc || '').split('\n')[0].slice(0, 160); // title + first line only (the rest is channel boilerplate)
-  const g = GENRES.filter(([, , re]) => re.test(txt)).map(([k]) => k);
+  let g = GENRES.filter(([, , re]) => re.test(txt)).map(([k]) => k);
+  // "...the Horror Game" / "Final Boss" are game settings, not horror: drop horror when romance is there and the
+  // only horror cue is the word inside a game phrase.
+  if (g.includes('horror') && g.includes('romance') && /horror game|game of (death|horror)|final boss/i.test(txt)
+    && !GENRES.find(([k]) => k === 'horror')[2].test(txt.replace(/horror game|game of (death|horror)/ig, ''))) g = g.filter((k) => k !== 'horror');
   if (ai) g.unshift('ai');
   return g.length ? g : ['misc'];
 }

@@ -13,7 +13,7 @@ const html = (id, start, lang, muted) => `<!DOCTYPE html><html><head>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <style>html,body{margin:0;padding:0;background:#000;overflow:hidden;height:100%;width:100%}#p,#p iframe{position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none}</style></head>
 <body><div id="p"></div><script src="https://www.youtube.com/iframe_api"></script><script>
-var pl,ready=false,want=false,muted=${muted ? 'true' : 'false'},ccDone=false,L='${lang}';
+var pl,ready=false,want=false,pre=false,S=${Math.max(0, Math.floor(start || 0))},muted=${muted ? 'true' : 'false'},ccDone=false,L='${lang}';
 function post(m){window.ReactNativeWebView&&window.ReactNativeWebView.postMessage(JSON.stringify(m))}
 function cc(){if(ccDone||!pl||!pl.getOption)return;try{var tr=pl.getOption('captions','tracklist')||[];if(!tr.length)return;ccDone=true;
 var mine=tr.find(function(t){return (t.languageCode||'').split('-')[0]===L});
@@ -22,12 +22,12 @@ var src=tr.find(function(t){return t.is_translateable})||tr[0];
 pl.setOption('captions','track',{languageCode:src.languageCode,translationLanguage:{languageCode:L}});
 setTimeout(function(){var c=pl.getOption('captions','track')||{};post({cc:(c.translationLanguage&&c.translationLanguage.languageCode===L)?'translated':'source',lang:c.languageCode||src.languageCode})},1500)}catch(e){post({cc:'err',e:String(e).slice(0,80)})}}
 function onYouTubeIframeAPIReady(){pl=new YT.Player('p',{videoId:'${id}',host:'https://www.youtube-nocookie.com',
-playerVars:{autoplay:0,mute:${muted ? 1 : 0},controls:0,disablekb:1,enablejsapi:1,fs:0,playsinline:1,rel:0,start:${Math.max(0, Math.floor(start || 0))},cc_load_policy:1,cc_lang_pref:L,hl:L,origin:'${ORIGIN}'},
-events:{onReady:function(){ready=true;post({ready:1,d:pl.getDuration()});if(want)go()},
-onStateChange:function(e){post({st:e.data});if(e.data===1){cc()}},
+playerVars:{autoplay:0,mute:${muted ? 1 : 0},controls:0,disablekb:1,enablejsapi:1,fs:0,playsinline:1,rel:0,iv_load_policy:3,modestbranding:1,start:${Math.max(0, Math.floor(start || 0))},cc_load_policy:1,cc_lang_pref:L,hl:L,origin:'${ORIGIN}'},
+events:{onReady:function(){ready=true;post({ready:1,d:pl.getDuration()});if(want)go();else{pre=true;pl.mute();pl.playVideo()}},
+onStateChange:function(e){if(pre){if(e.data===1){pre=false;pl.pauseVideo();pl.seekTo(S,true);if(!muted)pl.unMute();post({pre:1})}return}post({st:e.data});if(e.data===1){cc()}},
 onApiChange:function(){cc()},
 onError:function(e){post({err:e.data})}}})}
-function go(){if(!pl)return;if(muted)pl.mute();else{pl.unMute();pl.setVolume(100)}pl.playVideo();
+function go(){if(!pl)return;pre=false;if(muted)pl.mute();else{pl.unMute();pl.setVolume(100)}pl.playVideo();
 setTimeout(function(){if(want&&pl.getPlayerState&&pl.getPlayerState()!==1&&!muted){muted=true;pl.mute();pl.playVideo();post({forcedMute:1})}},2500)}
 window.cmd=function(c,a){want=c==='play'?true:c==='pause'?false:want;if(!ready)return;
 if(c==='play')go();else if(c==='pause')pl.pauseVideo();else if(c==='seek')pl.seekTo(a,true);else if(c==='mute'){muted=!!a;if(muted)pl.mute();else{pl.unMute();pl.setVolume(100)}}

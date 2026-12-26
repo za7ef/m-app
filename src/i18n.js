@@ -64,7 +64,7 @@ const ar = {
   syncNow: 'ضبط بضغطتين: الآن', syncPick: 'اختر الجملة التي سمعتها', syncHint: 'اضغط «الآن» عندما تسمع جملة، ثم اخترها من القائمة ليُضبط التوقيت تلقائيًا.', syncNone: 'لا توجد جمل قريبة من هذه اللحظة.',
   subNextMatch: 'جرّب ترجمة مطابقة أخرى', subTranslate: 'ترجمة إلى لغة التطبيق',
   geminiNote: 'ترجمة أكثر احترافية من Google', geminiNeedKey: 'أضف مفتاح Gemini من الإعدادات لاستخدام هذه الترجمة ←',
-  shForYouBig: 'للك: اسحب بين القصص', shFollowing: 'متابَعة', shForYou: 'للك', shSeries: 'مسلسلات', shSimilar: 'قصص مشابهة', shLike: 'أعجبني', shShare: 'مشاركة', shTapSound: 'اضغط لتشغيل الصوت', shUnavailable: 'هذا الفيديو غير متاح الآن. اسحب للتالي.', shEmpty: 'تعذّر تحميل القصص الآن. اسحب للتحديث.', shFollowEmpty: 'أضف قصصًا إلى قائمتك أو ابدأ مشاهدة قصة لتظهر هنا.', shCredit: 'الفيديوهات من القنوات الرسمية على YouTube وتُعرض بمشغّل YouTube.',
+  shForYouBig: 'لك: اسحب بين كل القصص', shFollowing: 'متابَعة', shForYou: 'لك', shSeries: 'مسلسلات', shSimilar: 'قصص مشابهة', shLike: 'أعجبني', shShare: 'مشاركة', shTapSound: 'اضغط لتشغيل الصوت', shUnavailable: 'هذا الفيديو غير متاح الآن. اسحب للتالي.', shEmpty: 'تعذّر تحميل القصص الآن. اسحب للتحديث.', shFollowEmpty: 'أضف قصصًا إلى قائمتك أو ابدأ مشاهدة قصة لتظهر هنا.', shCredit: 'الفيديوهات من القنوات الرسمية على YouTube وتُعرض بمشغّل YouTube.',
   pickSource: 'اختر المصدر', srcNotForTitle: 'هذا المصدر لا يدعم هذا العنوان.', manualFail: 'يبدو أن {p} لا يعمل لهذا العنوان.', tryNextSource: 'جرّب المصدر التالي', keepWaiting: 'انتظر',
   trGoogle: 'ترجمة Google', trGemini: 'ترجمة Gemini', trPct: 'جاري الترجمة… {n}%', trNoEnglish: 'لا توجد أي ترجمة لهذا العنوان لترجمتها', trFallbackEn: 'تُعرض الإنجليزية.',
   trProgress: 'اكتملت الترجمة: {n}%', trWorking: 'جارٍ ترجمة الترجمة…',

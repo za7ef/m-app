@@ -14,6 +14,7 @@ import { loadShorts, shortsState, onShortsState, setProgress, toggleLike, toggle
 import { t, getLang, isRTL } from '../i18n';
 
 const VIEW = { itemVisiblePercentThreshold: 60 };
+const soundOn = { v: true }; // remembered for the session: once sound is allowed (a tap), new players start unmuted
 
 export default function ShortsFeed() {
   const p = useLocalSearchParams();
@@ -113,8 +114,8 @@ const Story = React.memo(function Story({ v, h, lang, live, active, st, onSimila
   const insets = useSafeAreaInsets();
   const yt = useRef(null);
   const [playing, setPlaying] = useState(false);
-  const [shown, setShown] = useState(false); // first real frame seen: thumbnail fades out
-  const [muted, setMuted] = useState(false);
+  const [shown, setShown] = useState(false); // first real frame seen: player becomes visible
+  const [muted, setMuted] = useState(!soundOn.v);
   const [pos, setPos] = useState({ t: 0, d: 0 });
   const [err, setErr] = useState(null);
   const [barW, setBarW] = useState(1);
@@ -122,13 +123,13 @@ const Story = React.memo(function Story({ v, h, lang, live, active, st, onSimila
   const start = useRef(st?.prog?.[v.id]?.t || 0).current;
   const liked = !!st?.likes?.[v.id], saved = !!st?.saved?.[v.id];
 
-  useEffect(() => { yt.current?.cmd(active ? 'play' : 'pause'); if (!active) setPlaying(false); }, [active, live]);
+  useEffect(() => { if (active) { yt.current?.cmd('mute', !soundOn.v); setMuted(!soundOn.v); } yt.current?.cmd(active ? 'play' : 'pause'); if (!active) setPlaying(false); }, [active, live]);
   useEffect(() => { if (!live) { setShown(false); setPlaying(false); } }, [live]);
 
   const onMsg = useCallback((m) => {
     if (m.ready && active) yt.current?.cmd('play');
     if (m.st != null) { setPlaying(m.st === 1); if (m.st === 1) setShown(true); }
-    if (m.forcedMute) setMuted(true);
+    if (m.forcedMute) { setMuted(true); soundOn.v = false; }
     if (m.err != null) setErr(m.err);
     if (m.t != null) {
       setPos({ t: m.t, d: m.d || 0 });
@@ -136,20 +137,16 @@ const Story = React.memo(function Story({ v, h, lang, live, active, st, onSimila
     }
   }, [active, v]);
 
-  const tap = () => { if (muted) { setMuted(false); yt.current?.cmd('mute', false); return; } yt.current?.cmd('toggle'); };
+  const tap = () => { if (muted) { setMuted(false); soundOn.v = true; yt.current?.cmd('mute', false); return; } yt.current?.cmd('toggle'); };
   const side = isRTL() ? { left: 10 } : { right: 10 };
   const frac = pos.d ? Math.min(1, pos.t / pos.d) : (st?.prog?.[v.id] ? st.prog[v.id].t / st.prog[v.id].d : 0);
 
   return (
     <View style={{ height: h, backgroundColor: '#000', overflow: 'hidden' }}>
-      {!shown ? (
-        <>
-          <Image source={{ uri: v.thumb }} style={StyleSheet.absoluteFill} contentFit="cover" blurRadius={30} />
-          <Image source={{ uri: v.thumb }} style={StyleSheet.absoluteFill} contentFit="contain" transition={120} />
-        </>
-      ) : null}
-      {live && !err ? <View style={[StyleSheet.absoluteFill, { opacity: shown ? 1 : 0 }]} pointerEvents="none">
-        <YtShort ref={yt} id={v.id} start={start} lang={lang} muted={false} onMsg={onMsg} />
+      {/* the player sits below the status bar and our tabs and above our title area, so YouTube's own overlays
+          (title, channel, disclosure labels, logo) are never under our UI. Black until it plays: no poster. */}
+      {live && !err ? <View style={{ position: 'absolute', left: 0, right: 0, top: insets.top + 52, bottom: insets.bottom + 128, opacity: shown ? 1 : 0 }} pointerEvents="none">
+        <YtShort ref={yt} id={v.id} start={start} lang={lang} muted={!soundOn.v} onMsg={onMsg} />
       </View> : null}
       <Pressable style={StyleSheet.absoluteFill} onPress={tap} />
       {!playing && shown && !err ? <View style={s.center2} pointerEvents="none"><Ionicons name="play" size={64} color="rgba(255,255,255,0.85)" /></View> : null}
@@ -159,7 +156,7 @@ const Story = React.memo(function Story({ v, h, lang, live, active, st, onSimila
 
       <LinearGradient colors={['transparent', 'rgba(0,0,0,0.85)']} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 260 }} pointerEvents="none" />
       {/* side buttons */}
-      <View style={[{ position: 'absolute', bottom: insets.bottom + 150, alignItems: 'center', gap: 16 }, side]} pointerEvents="box-none">
+      <View style={[{ position: 'absolute', bottom: insets.bottom + 150, alignItems: 'center', gap: 12 }, side]} pointerEvents="box-none">
         <SideBtn icon={liked ? 'heart' : 'heart-outline'} color={liked ? '#ff3b5c' : '#fff'} label={t('shLike')} onPress={() => toggleLike(v)} />
         <SideBtn icon="albums-outline" label={t('shSimilar')} onPress={onSimilar} />
         <SideBtn icon={saved ? 'checkmark' : 'add'} label={t('myList')} onPress={() => toggleSaved(v)} />

@@ -1,4 +1,4 @@
-// «شورتس» home: big «للك» button, genre chips, «تابع المشاهدة», «قائمتي», then one row of vertical posters per channel.
+// «شورتس» home: big «لك» button, genre chips, «تابع المشاهدة», «قائمتي», then one row of vertical posters per channel.
 // Tapping a story opens the full-screen feed at it (resuming where it stopped).
 import React, { useEffect, useState, useCallback } from 'react';
 import { View, ScrollView, FlatList, ActivityIndicator, RefreshControl, Pressable } from 'react-native';
