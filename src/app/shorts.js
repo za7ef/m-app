@@ -29,6 +29,7 @@ export default function ShortsFeed() {
   const [index, setIndex] = useState(0);
   const [appOn, setAppOn] = useState(true);
   const [similar, setSimilar] = useState(null);
+  const [serMode, setSerMode] = useState(null); // { story, k }: feed = this series' episodes, then the stories after it
   const listRef = useRef(null);
   const anchor = useRef(p.start || null); // the story to open at
   useEffect(() => { loadShorts().then(setAll).catch(() => setAll([])); shortsState().then((s) => setSt({ ...s })); return onShortsState((s) => setSt({ ...s })); }, []);
@@ -59,10 +60,17 @@ export default function ShortsFeed() {
       if (i > 0) base = [base[i], ...base.slice(0, i), ...base.slice(i + 1)];
       else if (i < 0) { const v = all.find((x) => x.id === a) || continueList(st, all).find((x) => x.id === a) || savedList(st, all).find((x) => x.id === a); if (v) base = [v, ...base]; }
     }
+    if (serMode) {
+      const sv = serMode.story, ser = seriesOf(sv);
+      const eps = ser.episodes.map((e) => ({ ...sv, id: e.id, title: e.title || sv.title, thumb: `https://i.ytimg.com/vi/${e.id}/hqdefault.jpg`, series: ser, epOf: sv.id }));
+      const at = base.findIndex((v) => v.id === sv.id);
+      base = [...eps.slice(serMode.k), ...(at >= 0 ? base.slice(at + 1) : base.filter((v) => v.id !== sv.id))];
+    }
     return base;
-  }, [all, !!st, tab, genre]); // st changes (likes/progress) must not rebuild the list
+  }, [all, !!st, tab, genre, serMode]); // st changes (likes/progress) must not rebuild the list
   const firstTab = useRef(true);
-  useEffect(() => { if (firstTab.current) { firstTab.current = false; return; } anchor.current = null; setIndex(0); listRef.current?.scrollToOffset?.({ offset: 0, animated: false }); }, [tab]);
+  useEffect(() => { if (firstTab.current) { firstTab.current = false; return; } anchor.current = null; setSerMode(null); setIndex(0); listRef.current?.scrollToOffset?.({ offset: 0, animated: false }); }, [tab]);
+  useEffect(() => { if (serMode) { setIndex(0); listRef.current?.scrollToOffset?.({ offset: 0, animated: false }); } }, [serMode]);
 
   const onViewable = useRef(({ viewableItems }) => { const v = viewableItems.find((x) => x.isViewable); if (v) { setIndex(v.index); anchor.current = v.item.id; } }).current;
   const lang = (getLang() || 'ar').split('-')[0];
@@ -81,6 +89,7 @@ export default function ShortsFeed() {
             renderItem={({ item, index: i }) => (
               <Story v={item} h={h} lang={lang} title={titleOf(item, lang)} av={avatarOf(item.cid)} live={Math.abs(i - index) <= 1} active={appOn && i === index} st={st}
                 onSimilar={() => setSimilar(item)}
+                onSeries={(k) => { const sv = item.epOf ? (all.find((x) => x.id === item.epOf) || item) : item; anchor.current = null; setSerMode({ story: sv, k }); }}
                 onEnd={() => { if (i + 1 < items.length) listRef.current?.scrollToIndex({ index: i + 1, animated: true }); }} />
             )} />
         )}
@@ -110,9 +119,9 @@ export default function ShortsFeed() {
 
 function fmt(sec) { sec = Math.max(0, Math.floor(sec || 0)); const hh = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, x = sec % 60; return (hh ? hh + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); }
 
-const Story = React.memo(function Story({ v: v0, h, lang, title, av, live, active, st, onSimilar, onEnd }) {
+const Story = React.memo(function Story({ v: v0, h, lang, title, av, live, active, st, onSimilar, onEnd, onSeries }) {
   const series = useMemo(() => seriesOf(v0), [v0]);
-  const [ep, setEp] = useState(0);
+  const [ep, setEp] = useState(() => Math.max(0, series.episodes.findIndex((e) => e.id === v0.id)));
   const [epsOpen, setEpsOpen] = useState(false);
   const v = useMemo(() => ({ ...v0, id: series.episodes[ep].id, title: series.episodes.length > 1 ? series.episodes[ep].title || v0.title : v0.title }), [v0, series, ep]);
   const insets = useSafeAreaInsets();
@@ -135,7 +144,7 @@ const Story = React.memo(function Story({ v: v0, h, lang, title, av, live, activ
     if (m.st != null) { setPlaying(m.st === 1); if (m.st === 1) setShown(true); }
     if (m.st === 0) { // ended: next episode of this series, else the next story
       setProgress(v, pos.d || 1, pos.d || 1);
-      if (ep + 1 < series.episodes.length) { setShown(false); setPos({ t: 0, d: 0 }); setEp(ep + 1); } else onEnd && onEnd();
+      if (!v0.epOf && ep + 1 < series.episodes.length) { setShown(false); setPos({ t: 0, d: 0 }); setEp(ep + 1); } else onEnd && onEnd();
     }
     if (m.forcedMute) { setMuted(true); soundOn.v = false; }
     if (m.err != null) setErr(m.err);
@@ -163,7 +172,7 @@ const Story = React.memo(function Story({ v: v0, h, lang, title, av, live, activ
       {err ? <View style={s.center2} pointerEvents="none"><Txt style={{ color: '#ddd', textAlign: 'center', paddingHorizontal: 40 }}>{t('shUnavailable')}</Txt></View> : null}
 
       <LinearGradient colors={['rgba(0,0,0,0.45)', 'transparent']} style={{ position: 'absolute', left: 0, right: 0, top: 0, height: insets.top + 90 }} pointerEvents="none" />
-      <LinearGradient colors={['transparent', 'rgba(0,0,0,0.35)', 'rgba(0,0,0,0.8)']} locations={[0, 0.4, 1]} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: insets.bottom + 280 }} pointerEvents="none" />
+      <LinearGradient colors={['transparent', 'rgba(0,0,0,0.35)', 'rgba(0,0,0,0.8)']} locations={[0, 0.45, 1]} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: insets.bottom + 200 }} pointerEvents="none" />
       {/* side rail (TikTok style): channel avatar with + (follow), then plain white filled icons with a shadow */}
       <View style={[{ position: 'absolute', bottom: insets.bottom + 140, alignItems: 'center', gap: 14 }, side]} pointerEvents="box-none">
         <Pressable onPress={() => toggleFollow(v)} hitSlop={6} style={{ alignItems: 'center', marginBottom: 6 }}>
@@ -199,12 +208,16 @@ const Story = React.memo(function Story({ v: v0, h, lang, title, av, live, activ
         {series.episodes.map((e, k) => {
           const pg = st?.prog?.[e.id], fin = !!st?.done?.[e.id], f = k === ep && pos.d ? pos.t / pos.d : pg ? pg.t / pg.d : fin ? 1 : 0;
           return (
-            <Pressable key={e.id} onPress={() => { setEpsOpen(false); if (k !== ep) { setShown(false); setPos({ t: 0, d: 0 }); setEp(k); } }} style={{ paddingVertical: 10, paddingHorizontal: 18 }}>
+            <Pressable key={e.id} onPress={() => { setEpsOpen(false); if (k !== ep || !v0.epOf) onSeries && onSeries(k); }} style={{ paddingVertical: 8, paddingHorizontal: 18 }}>
               <Row gap={10}>
-                <Ionicons name={k === ep ? 'play-circle' : fin ? 'checkmark-circle' : 'play-circle-outline'} size={22} color={k === ep ? '#e52b24' : '#fff'} />
+                <View style={{ width: 112, height: 63, borderRadius: 8, overflow: 'hidden', backgroundColor: '#222', borderWidth: k === ep ? 2 : 0, borderColor: '#e52b24' }}>
+                  <Image source={{ uri: `https://i.ytimg.com/vi/${e.id}/mqdefault.jpg` }} style={{ width: '100%', height: '100%' }} contentFit="cover" recyclingKey={e.id} />
+                  <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 3, backgroundColor: 'rgba(255,255,255,0.25)' }}><View style={{ height: 3, width: `${Math.round(Math.min(1, f) * 100)}%`, backgroundColor: '#e52b24' }} /></View>
+                  {k === ep ? <View style={s.center2}><Ionicons name="play" size={22} color="#fff" style={s.iconShadow} /></View> : null}
+                </View>
                 <View style={{ flex: 1 }}>
-                  <Txt size={15} bold={k === ep} style={{ color: '#fff' }}>{t('episode', { n: k + 1 })}</Txt>
-                  <View style={{ height: 3, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.15)', marginTop: 6 }}><View style={{ height: 3, borderRadius: 2, width: `${Math.round(Math.min(1, f) * 100)}%`, backgroundColor: '#e52b24' }} /></View>
+                  <Txt size={15} bold={k === ep} style={{ color: '#fff' }}>{t('episode', { n: k + 1 })}{fin ? '  ✓' : ''}</Txt>
+                  {series.episodes.length > 1 && e.title ? <Txt size={12} numberOfLines={2} style={{ color: '#aaa', marginTop: 2 }}>{e.title}</Txt> : null}
                 </View>
               </Row>
             </Pressable>
