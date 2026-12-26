@@ -6,7 +6,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export const GEMINI_MODEL = 'gemini-2.5-flash';
 const LANG_NAMES = { ar: 'Arabic (natural Modern Standard Arabic, as used in professional subtitles)', en: 'English' };
-const BATCH = { gemini: 60, google: 25 };
+const BATCH = { gemini: 60, google: 100 };
+const GOOGLE_CHARS = 4500; // per request (gtx rejects or throttles larger bodies)
+const GOOGLE_GAP = 1500; // ms between Google requests
 
 export class TransError extends Error {
   constructor(code, msg) { super(msg || code); this.code = code; } // key | rate | network | bad
@@ -98,25 +100,46 @@ export function pickTranslateSource(list, target = 'ar', opts = {}) {
 }
 
 // ---- Google Translate (no key) ----
-const SEP = '\n⟦§⟧\n';
 async function googleText(q, lang) {
   const r = await timedFetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&dt=t&tl=' + encodeURIComponent(lang), {
     method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' }, body: 'q=' + encodeURIComponent(q),
   }, 20000);
   if (r.status === 429) throw new TransError('rate');
-  if (!r.ok) throw new TransError('bad', 'HTTP ' + r.status);
+  if (!r.ok) throw new TransError(r.status >= 500 || r.status === 403 ? 'rate' : 'bad', 'HTTP ' + r.status);
   const j = await r.json().catch(() => null);
   if (!Array.isArray(j?.[0])) throw new TransError('bad');
   return j[0].map((x) => x?.[0] || '').join('');
 }
+// Lines go as "[n] text" (one per line, inner line breaks as " / "), parsed back by number; only numbers that
+// came back missing are asked again, once, as one small request. Requests over GOOGLE_CHARS are split.
+const NUM_RE = /^\s*\[\s*(\d+)\s*\]\s*(.*)$/;
+async function googleNumbered(items, lang) { // items: [[n, text]] -> Map n -> text
+  const got = new Map();
+  let chunk = [], len = 0;
+  const flush = async () => {
+    if (!chunk.length) return;
+    const body = chunk.map(([n, t]) => `[${n}] ${t.replace(/\s*\n\s*/g, ' / ')}`).join('\n');
+    chunk = []; len = 0;
+    const out = await googleText(body, lang);
+    for (const line of out.split('\n')) { const m = line.match(NUM_RE); if (m) got.set(+m[1], m[2].replace(/\s*\/\s*/g, '\n').trim()); }
+  };
+  for (const it of items) {
+    const l = it[1].length + 8;
+    if (len + l > GOOGLE_CHARS && chunk.length) { await flush(); await sleep(GOOGLE_GAP); }
+    chunk.push(it); len += l;
+  }
+  await flush();
+  return got;
+}
 async function googleBatch(texts, lang) {
-  const joined = await googleText(texts.join(SEP), lang);
-  const parts = joined.split(/\s*⟦\s*§\s*⟧\s*/);
-  if (parts.length === texts.length) return parts.map((p) => p.trim() || null);
-  // separator got mangled: fall back to one request per line for this batch
-  const out = [];
-  for (const t of texts) { try { out.push((await googleText(t, lang)).trim() || null); } catch (e) { if (e.code === 'rate') throw e; out.push(null); } }
-  return out;
+  const items = texts.map((t, i) => [i + 1, t]);
+  const got = await googleNumbered(items, lang);
+  const miss = items.filter(([n]) => !got.get(n));
+  if (miss.length && miss.length < items.length) { // one retry for the gaps only
+    await sleep(GOOGLE_GAP);
+    try { const g2 = await googleNumbered(miss, lang); g2.forEach((v, n) => got.set(n, v)); } catch (e) { if (e.code === 'rate') throw e; }
+  }
+  return texts.map((_, i) => got.get(i + 1) || null);
 }
 
 // cues: [{start,end,text}], returns a controller. onUpdate(map index->text, {done,total}); onError(code) for UI.
@@ -165,6 +188,7 @@ export function createTranslator({ cues, lang, engine, apiKey, model, cacheId, o
         backoff = 0;
         onError && onError(null);
         emit(); save();
+        if (engine === 'google') await sleep(GOOGLE_GAP);
       } catch (e) {
         if (stopped) break;
         const code = e?.code || 'network';
