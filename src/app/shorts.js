@@ -1,0 +1,201 @@
+// «شورتس» feed: full-screen vertical pager of whole stories. Snap paging, at most 3 players alive (current, next,
+// previous; the rest show their thumbnail), the thumbnail stays until the player is really playing.
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { View, FlatList, StyleSheet, ActivityIndicator, Pressable, Share, AppState } from 'react-native';
+import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
+import { Txt, Row, Press, Glass } from '../components/ui';
+import { Sheet } from '../components/PlayerSheet';
+import YtShort from '../components/YtShort';
+import { loadShorts, shortsState, onShortsState, setProgress, toggleLike, toggleSaved, continueList, savedList, genreLabel } from '../shorts';
+import { t, getLang, isRTL } from '../i18n';
+
+const VIEW = { itemVisiblePercentThreshold: 60 };
+
+export default function ShortsFeed() {
+  const p = useLocalSearchParams();
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const [all, setAll] = useState(null);
+  const [st, setSt] = useState(null);
+  const [tab, setTab] = useState(p.tab || 'foryou'); // following | foryou | series
+  const [genre] = useState(p.genre || null);
+  const [h, setH] = useState(0);
+  const [index, setIndex] = useState(0);
+  const [appOn, setAppOn] = useState(true);
+  const [similar, setSimilar] = useState(null);
+  const listRef = useRef(null);
+  const anchor = useRef(p.start || null); // the story to open at
+  useEffect(() => { loadShorts().then(setAll).catch(() => setAll([])); shortsState().then((s) => setSt({ ...s })); return onShortsState((s) => setSt({ ...s })); }, []);
+  useEffect(() => { const sub = AppState.addEventListener('change', (x) => setAppOn(x === 'active')); return () => sub.remove(); }, []);
+
+  const items = useMemo(() => {
+    if (!all || !st) return null;
+    let base = all;
+    if (genre) base = base.filter((v) => v.genres.includes(genre));
+    if (tab === 'following') {
+      const extra = [...continueList(st), ...savedList(st)];
+      const seen = new Set(); base = extra.filter((v) => !seen.has(v.id) && seen.add(v.id));
+    } else if (tab === 'series') {
+      const cur = all.find((v) => v.id === anchor.current) || base[0];
+      base = cur ? all.filter((v) => v.cid === cur.cid) : base;
+    }
+    // the story we were asked to open goes first (if it isn't in this list, add it)
+    const a = anchor.current;
+    if (a) {
+      const i = base.findIndex((v) => v.id === a);
+      if (i > 0) base = [base[i], ...base.slice(0, i), ...base.slice(i + 1)];
+      else if (i < 0) { const v = all.find((x) => x.id === a) || continueList(st).find((x) => x.id === a) || savedList(st).find((x) => x.id === a); if (v) base = [v, ...base]; }
+    }
+    return base;
+  }, [all, !!st, tab, genre]); // st changes (likes/progress) must not rebuild the list
+  useEffect(() => { setIndex(0); listRef.current?.scrollToOffset?.({ offset: 0, animated: false }); }, [tab]);
+
+  const onViewable = useRef(({ viewableItems }) => { const v = viewableItems.find((x) => x.isViewable); if (v) { setIndex(v.index); anchor.current = v.item.id; } }).current;
+  const lang = (getLang() || 'ar').split('-')[0];
+
+  return (
+    <View style={{ flex: 1, backgroundColor: '#000' }} onLayout={(e) => setH(e.nativeEvent.layout.height)}>
+      {!items || !h ? <View style={s.center}><ActivityIndicator color="#fff" size="large" /></View>
+        : !items.length ? <View style={s.center}><Txt style={{ color: '#aaa', textAlign: 'center', paddingHorizontal: 30 }}>{tab === 'following' ? t('shFollowEmpty') : t('shEmpty')}</Txt></View>
+        : (
+          <FlatList ref={listRef} data={items} keyExtractor={(v) => v.id} pagingEnabled showsVerticalScrollIndicator={false}
+            decelerationRate="fast" snapToInterval={h} snapToAlignment="start" disableIntervalMomentum
+            getItemLayout={(_, i) => ({ length: h, offset: h * i, index: i })}
+            windowSize={5} initialNumToRender={2} maxToRenderPerBatch={2} removeClippedSubviews={false}
+            onViewableItemsChanged={onViewable} viewabilityConfig={VIEW}
+            renderItem={({ item, index: i }) => (
+              <Story v={item} h={h} lang={lang} live={Math.abs(i - index) <= 1} active={appOn && i === index} st={st}
+                onSimilar={() => setSimilar(item)} />
+            )} />
+        )}
+      {/* top: close + tabs */}
+      <View style={[s.top, { paddingTop: insets.top + 6 }]} pointerEvents="box-none">
+        <Press onPress={() => router.back()} hitSlop={12} style={{ padding: 6 }}><Ionicons name="close" size={28} color="#fff" /></Press>
+        <Row gap={22} style={{ flex: 1, justifyContent: 'center' }}>
+          {[['following', t('shFollowing')], ['foryou', t('shForYou')], ['series', t('shSeries')]].map(([k, l]) => (
+            <Pressable key={k} onPress={() => setTab(k)} hitSlop={8}>
+              <Txt bold={tab === k} size={tab === k ? 17 : 15} style={{ color: tab === k ? '#fff' : 'rgba(255,255,255,0.6)', textShadowColor: '#000', textShadowRadius: 4 }}>{l}</Txt>
+            </Pressable>
+          ))}
+        </Row>
+        <View style={{ width: 40 }} />
+      </View>
+      {genre ? <View style={{ position: 'absolute', top: insets.top + 46, alignSelf: 'center' }} pointerEvents="none"><Txt size={12} style={{ color: '#ddd' }}>{genreLabel(genre)}</Txt></View> : null}
+      <Sheet visible={!!similar} onClose={() => setSimilar(null)} header={<Txt bold style={{ color: '#fff', paddingHorizontal: 18, paddingVertical: 8 }}>{t('shSimilar')}</Txt>}>
+        {similar && all ? all.filter((v) => v.id !== similar.id && (v.cid === similar.cid || v.genres.some((g) => g !== 'misc' && similar.genres.includes(g)))).slice(0, 30).map((v) => (
+          <Pressable key={v.id} onPress={() => {
+            setSimilar(null);
+            const i = items.findIndex((x) => x.id === v.id);
+            if (i >= 0) listRef.current?.scrollToIndex({ index: i, animated: false });
+            else { anchor.current = v.id; setTab('foryou'); setAll((a) => [...a]); setIndex(0); setTimeout(() => listRef.current?.scrollToOffset?.({ offset: 0, animated: false }), 0); }
+          }} style={{ paddingVertical: 8, paddingHorizontal: 14 }}>
+            <Row gap={10}>
+              <Image source={{ uri: v.thumb }} style={{ width: 96, height: 54, borderRadius: 8 }} contentFit="cover" />
+              <View style={{ flex: 1 }}>
+                <Txt size={14} numberOfLines={2} style={{ color: '#fff' }}>{v.title}</Txt>
+                <Txt size={12} style={{ color: '#aaa', marginTop: 2 }}>{v.channel}</Txt>
+              </View>
+            </Row>
+          </Pressable>
+        )) : null}
+      </Sheet>
+    </View>
+  );
+}
+
+function fmt(sec) { sec = Math.max(0, Math.floor(sec || 0)); const hh = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, x = sec % 60; return (hh ? hh + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); }
+
+const Story = React.memo(function Story({ v, h, lang, live, active, st, onSimilar }) {
+  const insets = useSafeAreaInsets();
+  const yt = useRef(null);
+  const [playing, setPlaying] = useState(false);
+  const [shown, setShown] = useState(false); // first real frame seen: thumbnail fades out
+  const [muted, setMuted] = useState(false);
+  const [pos, setPos] = useState({ t: 0, d: 0 });
+  const [err, setErr] = useState(null);
+  const [barW, setBarW] = useState(1);
+  const lastSave = useRef(0);
+  const start = useRef(st?.prog?.[v.id]?.t || 0).current;
+  const liked = !!st?.likes?.[v.id], saved = !!st?.saved?.[v.id];
+
+  useEffect(() => { yt.current?.cmd(active ? 'play' : 'pause'); if (!active) setPlaying(false); }, [active, live]);
+  useEffect(() => { if (!live) { setShown(false); setPlaying(false); } }, [live]);
+
+  const onMsg = useCallback((m) => {
+    if (m.ready && active) yt.current?.cmd('play');
+    if (m.st != null) { setPlaying(m.st === 1); if (m.st === 1) setShown(true); }
+    if (m.forcedMute) setMuted(true);
+    if (m.err != null) setErr(m.err);
+    if (m.t != null) {
+      setPos({ t: m.t, d: m.d || 0 });
+      if (Date.now() - lastSave.current > 5000) { lastSave.current = Date.now(); setProgress(v, m.t, m.d); }
+    }
+  }, [active, v]);
+
+  const tap = () => { if (muted) { setMuted(false); yt.current?.cmd('mute', false); return; } yt.current?.cmd('toggle'); };
+  const side = isRTL() ? { left: 10 } : { right: 10 };
+  const frac = pos.d ? Math.min(1, pos.t / pos.d) : (st?.prog?.[v.id] ? st.prog[v.id].t / st.prog[v.id].d : 0);
+
+  return (
+    <View style={{ height: h, backgroundColor: '#000', overflow: 'hidden' }}>
+      {!shown ? (
+        <>
+          <Image source={{ uri: v.thumb }} style={StyleSheet.absoluteFill} contentFit="cover" blurRadius={30} />
+          <Image source={{ uri: v.thumb }} style={StyleSheet.absoluteFill} contentFit="contain" transition={120} />
+        </>
+      ) : null}
+      {live && !err ? <View style={[StyleSheet.absoluteFill, { opacity: shown ? 1 : 0 }]} pointerEvents="none">
+        <YtShort ref={yt} id={v.id} start={start} lang={lang} muted={false} onMsg={onMsg} />
+      </View> : null}
+      <Pressable style={StyleSheet.absoluteFill} onPress={tap} />
+      {!playing && shown && !err ? <View style={s.center2} pointerEvents="none"><Ionicons name="play" size={64} color="rgba(255,255,255,0.85)" /></View> : null}
+      {live && !shown && !err ? <View style={s.center2} pointerEvents="none"><ActivityIndicator color="#fff" /></View> : null}
+      {muted ? <View style={[s.center2, { top: undefined, bottom: h * 0.45 }]} pointerEvents="none"><Glass radius={18} style={{ paddingHorizontal: 14, paddingVertical: 8 }}><Row gap={6}><Ionicons name="volume-mute" size={16} color="#fff" /><Txt size={13} style={{ color: '#fff' }}>{t('shTapSound')}</Txt></Row></Glass></View> : null}
+      {err ? <View style={s.center2} pointerEvents="none"><Txt style={{ color: '#ddd', textAlign: 'center', paddingHorizontal: 40 }}>{t('shUnavailable')}</Txt></View> : null}
+
+      <LinearGradient colors={['transparent', 'rgba(0,0,0,0.85)']} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 260 }} pointerEvents="none" />
+      {/* side buttons */}
+      <View style={[{ position: 'absolute', bottom: insets.bottom + 150, alignItems: 'center', gap: 16 }, side]} pointerEvents="box-none">
+        <SideBtn icon={liked ? 'heart' : 'heart-outline'} color={liked ? '#ff3b5c' : '#fff'} label={t('shLike')} onPress={() => toggleLike(v)} />
+        <SideBtn icon="albums-outline" label={t('shSimilar')} onPress={onSimilar} />
+        <SideBtn icon={saved ? 'checkmark' : 'add'} label={t('myList')} onPress={() => toggleSaved(v)} />
+        <SideBtn icon="arrow-redo-outline" label={t('shShare')} onPress={() => Share.share({ message: v.title + '\nhttps://youtu.be/' + v.id }).catch(() => {})} />
+      </View>
+      {/* bottom info */}
+      <View style={{ position: 'absolute', left: 16, right: 16, bottom: insets.bottom + 36 }} pointerEvents="box-none">
+        <Txt bold size={15} style={{ color: '#fff' }}>{v.channel}</Txt>
+        <Txt size={14} numberOfLines={2} style={{ color: '#eee', marginTop: 4, marginEnd: 70 }}>{v.title}</Txt>
+        <Row gap={6} style={{ marginTop: 8, flexWrap: 'wrap' }}>
+          {v.genres.slice(0, 3).map((g) => <View key={g} style={s.chip}><Txt size={11} style={{ color: '#fff' }}>{genreLabel(g)}</Txt></View>)}
+          {pos.d ? <Txt size={12} style={{ color: '#ccc', writingDirection: 'ltr' }}>{fmt(pos.t)} / {fmt(pos.d)}</Txt> : null}
+        </Row>
+      </View>
+      {/* progress (tap to seek) */}
+      <Pressable onLayout={(e) => setBarW(e.nativeEvent.layout.width || 1)} hitSlop={{ top: 14, bottom: 10 }}
+        onPress={(e) => { if (pos.d) { let f = e.nativeEvent.locationX / barW; if (isRTL()) f = 1 - f; yt.current?.cmd('seek', Math.max(0, Math.min(1, f)) * pos.d); } }}
+        style={{ position: 'absolute', left: 0, right: 0, bottom: insets.bottom + 18, height: 4, backgroundColor: 'rgba(255,255,255,0.25)' }}>
+        <View style={{ position: 'absolute', top: 0, bottom: 0, [isRTL() ? 'right' : 'left']: 0, width: `${frac * 100}%`, backgroundColor: '#fff' }} />
+      </Pressable>
+    </View>
+  );
+});
+
+function SideBtn({ icon, label, onPress, color = '#fff' }) {
+  return (
+    <Press onPress={onPress} style={{ alignItems: 'center' }}>
+      <Glass radius={24} interactive style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center' }}><Ionicons name={icon} size={24} color={color} /></Glass>
+      <Txt size={11} style={{ color: '#fff', marginTop: 3, textShadowColor: '#000', textShadowRadius: 3 }}>{label}</Txt>
+    </Press>
+  );
+}
+
+const s = StyleSheet.create({
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  center2: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, alignItems: 'center', justifyContent: 'center' },
+  top: { position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10 },
+  chip: { backgroundColor: 'rgba(255,255,255,0.18)', borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3 },
+});

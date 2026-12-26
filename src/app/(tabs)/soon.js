@@ -1,119 +1,93 @@
-// "Soon": full-screen vertical feed (like Reels/Snap) of upcoming movies and series. One item per screen,
-// swipe up for the next; the trailer of the visible item plays, the others stop.
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, FlatList, StyleSheet, ActivityIndicator, RefreshControl, ScrollView } from 'react-native';
+// «شورتس» home: big «للك» button, genre chips, «تابع المشاهدة», «قائمتي», then one row of vertical posters per channel.
+// Tapping a story opens the full-screen feed at it (resuming where it stopped).
+import React, { useEffect, useState, useCallback } from 'react';
+import { View, ScrollView, FlatList, ActivityIndicator, RefreshControl, Pressable } from 'react-native';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { useStore, useTheme } from '../../store';
-import { Txt, Row, Press, Glass } from '../../components/ui';
-import Trailer, { MuteButton, trailerIdOf } from '../../components/Trailer';
-import { metaHref } from '../../components/media';
-import { loadSoon } from '../../soon';
-import { localizeMeta } from '../../localize';
-import { t, getLang } from '../../i18n';
+import { useTheme } from '../../store';
+import { Txt, Row, Press } from '../../components/ui';
+import { CHANNELS, GENRES, GENRE_AI, GENRE_MISC, loadShorts, shortsState, onShortsState, continueList, savedList } from '../../shorts';
+import { t } from '../../i18n';
 
-const VIEWABILITY = { itemVisiblePercentThreshold: 70 }; // must not change between renders
+const PW = 128, PH = 192;
 
-const fmtDate = (d) => {
-  try { return new Date(d + 'T12:00:00Z').toLocaleDateString(getLang() === 'ar' ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-US', { day: 'numeric', month: 'long', year: 'numeric' }); }
-  catch { return d; }
-};
-
-export default function Soon() {
+export default function ShortsHome() {
   const th = useTheme();
-  const [items, setItems] = useState(null);
-  const [h, setH] = useState(0);
-  const [index, setIndex] = useState(0);
-  const [focused, setFocused] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  useFocusEffect(useCallback(() => { setFocused(true); return () => setFocused(false); }, []));
-  // later arrivals are appended (not re-sorted) so the item you're watching doesn't jump
-  const merge = (v) => setItems((prev) => { if (!prev || !prev.length) return v; const have = new Set(prev.map((m) => m.type + m.id)); return [...prev, ...v.filter((m) => !have.has(m.type + m.id))]; });
-  useEffect(() => { loadSoon(false, (part) => part.length && merge(part)).then(merge).catch(() => setItems((p) => p || [])); }, []);
-  const onViewable = useRef(({ viewableItems }) => { const v = viewableItems.find((x) => x.isViewable); if (v) setIndex(v.index); }).current;
-
-  return (
-    <View style={{ flex: 1, backgroundColor: '#000' }} onLayout={(e) => setH(e.nativeEvent.layout.height)}>
-      {!items || !h ? <View style={styles.center}><ActivityIndicator color={th.accent} size="large" /></View>
-        : !items.length ? <View style={styles.center}><Txt style={{ color: '#aaa' }}>{t('soonEmpty')}</Txt></View>
-        : (
-          <FlatList data={items} keyExtractor={(m) => m.type + m.id} pagingEnabled showsVerticalScrollIndicator={false}
-            decelerationRate="fast" snapToInterval={h} snapToAlignment="start" disableIntervalMomentum
-            getItemLayout={(_, i) => ({ length: h, offset: h * i, index: i })}
-            windowSize={3} initialNumToRender={2} maxToRenderPerBatch={2} removeClippedSubviews={false}
-            onViewableItemsChanged={onViewable} viewabilityConfig={VIEWABILITY}
-            refreshControl={<RefreshControl refreshing={refreshing} tintColor="#fff"
-              onRefresh={() => { setRefreshing(true); loadSoon(true).then((v) => v.length && setItems(v)).finally(() => setRefreshing(false)); }} />}
-            renderItem={({ item, index: i }) => <SoonItem m={item} h={h} active={focused && i === index} />} />
-        )}
-    </View>
-  );
-}
-
-function SoonItem({ m, h, active }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const store = useStore();
-  const { inList, toggleList, settings } = store;
-  const muted = !!settings.trailerMuted;
-  const [on, setOn] = useState(false);
-  const [loc, setLoc] = useState(null);
-  const [more, setMore] = useState(false);
-  const [cut, setCut] = useState(false);
-  useEffect(() => { if (!active) setMore(false); }, [active]);
-  useEffect(() => { if (active && !loc) localizeMeta(m, getLang()).then((l) => l && setLoc(l)).catch(() => {}); }, [active]);
-  const saved = inList(m.id);
-  const name = loc?.name || m.name;
-  const desc = loc?.description || m.description;
-  const label = m.type === 'series'
-    ? (m.soonSeason > 1 ? t('season', { n: m.soonSeason }) + ' · ' : t('newSeries') + ' · ')
-    : t('inCinemas') + ' · ';
-  return (
-    <View style={{ height: h, backgroundColor: '#000' }}>
-      <Image source={{ uri: m.poster || m.background }} style={StyleSheet.absoluteFill} contentFit="cover" transition={250} />
-      <Trailer id={trailerIdOf(m)} active={active} muted={muted} onPlaying={setOn} bars={[22, 26]} />
-      <LinearGradient colors={['rgba(0,0,0,0.45)', 'transparent', 'transparent', 'rgba(0,0,0,0.85)']} locations={[0, 0.2, 0.55, 1]} style={StyleSheet.absoluteFill} pointerEvents="none" />
-      <Press onPress={() => router.push(metaHref(m))} scale={1} style={StyleSheet.absoluteFill}><View style={{ flex: 1 }} /></Press>
+  const [all, setAll] = useState(null);
+  const [st, setSt] = useState(null);
+  const [genre, setGenre] = useState(null);
+  const [refreshing, setRefreshing] = useState(false);
+  useEffect(() => { loadShorts().then(setAll).catch(() => setAll([])); shortsState().then((s) => setSt({ ...s })); return onShortsState((s) => setSt({ ...s })); }, []);
+  const open = useCallback((v, extra = {}) => router.push({ pathname: '/shorts', params: { start: v?.id || '', ...(genre ? { genre } : {}), ...extra } }), [genre]);
 
-      <View style={[styles.bottom, { paddingBottom: insets.bottom + 96 }]} pointerEvents="box-none">
-        <View style={{ flex: 1 }} pointerEvents="box-none">
-          <View pointerEvents="none">
-          {m.logo ? <Image source={{ uri: m.logo }} style={{ width: '80%', height: 70, marginBottom: 6 }} contentFit="contain" contentPosition={getLang() === 'ar' ? 'right' : 'left'} /> : null}
-          <Txt bold size={22} numberOfLines={2} style={{ color: '#fff' }}>{name}</Txt>
-          <Row gap={6} style={{ marginTop: 6 }}>
-            <Ionicons name="calendar-outline" size={14} color="#ddd" />
-            <Txt size={14} style={{ color: '#ddd' }}>{label}{fmtDate(m.soonDate)}</Txt>
-          </Row>
-          </View>
-          {desc ? (
-            <View pointerEvents="box-none" style={{ marginTop: 6 }}>
-              <ScrollView style={{ maxHeight: more ? h * 0.35 : undefined }} scrollEnabled={more} nestedScrollEnabled showsVerticalScrollIndicator={false} pointerEvents={more ? 'auto' : 'none'}>
-                <Txt size={13} numberOfLines={more ? undefined : 2} style={{ color: '#bbb', lineHeight: 19 }}
-                  onTextLayout={(e) => { if (!more && e.nativeEvent.lines.length >= 2) setCut(cut || e.nativeEvent.lines.length > 2 || desc.length > 110); }}>{desc}</Txt>
-              </ScrollView>
-              {cut || more ? <Press onPress={() => setMore(!more)} hitSlop={10} style={{ alignSelf: 'flex-start', marginTop: 2 }}>
-                <Txt bold size={13} style={{ color: '#fff' }}>{more ? t('soonLess') : t('soonMore')}</Txt>
-              </Press> : null}
-            </View>
-          ) : null}
-        </View>
-        <View style={{ alignItems: 'center', gap: 14, marginStart: 12 }}>
-          <Press onPress={() => toggleList(m)} style={{ alignItems: 'center' }}>
-            <Glass radius={22} interactive style={styles.round}><Ionicons name={saved ? 'checkmark' : 'add'} size={24} color="#fff" /></Glass>
-            <Txt size={11} style={{ color: '#ddd', marginTop: 3 }}>{saved ? t('added') : t('myList')}</Txt>
-          </Press>
-          {on ? <MuteButton muted={muted} onToggle={() => store.setSetting('trailerMuted', !muted)} /> : null}
-        </View>
-      </View>
-    </View>
+  const shown = all ? (genre ? all.filter((v) => v.genres.includes(genre)) : all) : [];
+  const genres = [...GENRES.map(([k, l]) => [k, l]), GENRE_AI, GENRE_MISC].filter(([k]) => all && all.some((v) => v.genres.includes(k)));
+  const cont = continueList(st), mine = savedList(st);
+
+  return (
+    <ScrollView style={{ flex: 1, backgroundColor: th.bg }} contentContainerStyle={{ paddingTop: insets.top + 10, paddingBottom: insets.bottom + 120 }}
+      refreshControl={<RefreshControl refreshing={refreshing} tintColor={th.text} onRefresh={() => { setRefreshing(true); loadShorts(true).then(setAll).finally(() => setRefreshing(false)); }} />}>
+      <Txt bold size={32} style={{ color: th.text, paddingHorizontal: 18 }}>{t('tabSoon')}</Txt>
+      <Press onPress={() => open(shown[0])} disabled={!shown.length} style={{ marginHorizontal: 16, marginTop: 14 }}>
+        <LinearGradient colors={['#e50914', '#8a0b2e']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ borderRadius: 26, paddingVertical: 24, paddingHorizontal: 20 }}>
+          <Row gap={10}><Ionicons name="play" size={22} color="#fff" /><Txt bold size={19} style={{ color: '#fff', flex: 1 }}>{t('shForYouBig')}</Txt></Row>
+        </LinearGradient>
+      </Press>
+
+      {genres.length ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 16, gap: 8, paddingTop: 14 }}>
+          <GChip label={t('all')} on={!genre} onPress={() => setGenre(null)} th={th} />
+          {genres.map(([k, l]) => <GChip key={k} label={l} on={genre === k} onPress={() => setGenre(genre === k ? null : k)} th={th} />)}
+        </ScrollView>
+      ) : null}
+
+      {!all ? <ActivityIndicator color={th.accent} style={{ marginTop: 60 }} />
+        : !all.length ? <Txt style={{ color: th.dim, textAlign: 'center', marginTop: 60 }}>{t('shEmpty')}</Txt>
+        : (
+          <>
+            {!genre && cont.length ? <Shelf title={t('continueWatching')} data={cont} th={th} onPress={(v) => open(v, { tab: 'following' })} /> : null}
+            {!genre && mine.length ? <Shelf title={t('myList')} data={mine} th={th} onPress={(v) => open(v, { tab: 'following' })} /> : null}
+            {CHANNELS.map((ch) => {
+              const d = shown.filter((v) => v.cid === ch.id);
+              return d.length ? <Shelf key={ch.id} title={ch.name} data={d} th={th} onPress={(v) => open(v)} /> : null;
+            })}
+            <Txt size={11} style={{ color: th.dim, paddingHorizontal: 18, marginTop: 20 }}>{t('shCredit')}</Txt>
+          </>
+        )}
+    </ScrollView>
   );
 }
 
-const styles = StyleSheet.create({
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  bottom: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'flex-end' },
-  round: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-});
+function GChip({ label, on, onPress, th }) {
+  return (
+    <Pressable onPress={onPress} style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 18, backgroundColor: on ? th.text : th.card }}>
+      <Txt size={14} bold={on} style={{ color: on ? th.bg : th.text }}>{label}</Txt>
+    </Pressable>
+  );
+}
+
+function Shelf({ title, data, th, onPress }) {
+  return (
+    <View style={{ marginTop: 22 }}>
+      <Txt bold size={19} style={{ color: th.text, paddingHorizontal: 18, marginBottom: 10 }}>{title}</Txt>
+      <FlatList horizontal data={data} keyExtractor={(v) => v.id} showsHorizontalScrollIndicator={false}
+        contentContainerStyle={{ paddingHorizontal: 16, gap: 10 }} initialNumToRender={4} windowSize={5}
+        renderItem={({ item: v }) => (
+          <Press onPress={() => onPress(v)} style={{ width: PW }}>
+            <View style={{ width: PW, height: PH, borderRadius: 14, overflow: 'hidden', backgroundColor: th.card }}>
+              <Image source={{ uri: v.thumb }} style={{ width: PW, height: PH }} contentFit="cover" transition={150} recyclingKey={v.id} />
+              {v.resume && v.dur ? <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 3, backgroundColor: 'rgba(255,255,255,0.3)' }}>
+                <View style={{ height: 3, width: `${Math.min(100, 100 * v.resume / v.dur)}%`, backgroundColor: '#e50914' }} />
+              </View> : null}
+            </View>
+            <Txt size={13} numberOfLines={2} style={{ color: th.text, marginTop: 6 }}>{v.title}</Txt>
+          </Press>
+        )} />
+    </View>
+  );
+}

@@ -60,7 +60,7 @@ export default function GlassTabs({ tabs }) {
   const list = tabs; // the root view's direction already mirrors this row in RTL
   const tint = th.dark ? 'rgba(22,24,38,0.55)' : 'rgba(255,255,255,0.6)';
   // Soon has a playing trailer under the bar: a live blur would be recomputed every frame (jank, heat). Use the tinted panel there.
-  const noBlur = usePathname() === '/soon';
+  const noBlur = false; // the «شورتس» tab is a normal page since 1.4.37
   const solid = th.dark ? 'rgba(22,24,38,0.92)' : 'rgba(250,250,252,0.94)';
   return (
     <Tabs>
