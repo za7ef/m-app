@@ -151,9 +151,9 @@ const Story = React.memo(function Story({ v: v0, h, lang, title, av, live, activ
 
   return (
     <View style={{ height: h, backgroundColor: '#000', overflow: 'hidden' }}>
-      {/* the player sits below the status bar and our tabs and above our title area, so YouTube's own overlays
-          (title, channel, disclosure labels, logo) are never under our UI. Black until it plays: no poster. */}
-      {live && !err ? <View style={{ position: 'absolute', left: 0, right: 0, top: insets.top + 52, bottom: insets.bottom + 128, opacity: shown ? 1 : 0 }} pointerEvents="none">
+      {/* full-bleed (TikTok style): the player fills the screen behind our tabs, rail and info. YouTube's own
+          labels/logo stay visible (not covered on purpose; small overlap accepted). Black until it plays. */}
+      {live && !err ? <View style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, opacity: shown ? 1 : 0 }} pointerEvents="none">
         <YtShort key={v.id} ref={yt} id={v.id} start={start} lang={lang} muted={!soundOn.v} onMsg={onMsg} />
       </View> : null}
       <Pressable style={StyleSheet.absoluteFill} onPress={tap} />
@@ -162,7 +162,8 @@ const Story = React.memo(function Story({ v: v0, h, lang, title, av, live, activ
       {muted ? <View style={[s.center2, { top: undefined, bottom: h * 0.45 }]} pointerEvents="none"><Glass radius={18} style={{ paddingHorizontal: 14, paddingVertical: 8 }}><Row gap={6}><Ionicons name="volume-mute" size={16} color="#fff" /><Txt size={13} style={{ color: '#fff' }}>{t('shTapSound')}</Txt></Row></Glass></View> : null}
       {err ? <View style={s.center2} pointerEvents="none"><Txt style={{ color: '#ddd', textAlign: 'center', paddingHorizontal: 40 }}>{t('shUnavailable')}</Txt></View> : null}
 
-      <LinearGradient colors={['transparent', 'rgba(0,0,0,0.85)']} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 260 }} pointerEvents="none" />
+      <LinearGradient colors={['rgba(0,0,0,0.45)', 'transparent']} style={{ position: 'absolute', left: 0, right: 0, top: 0, height: insets.top + 90 }} pointerEvents="none" />
+      <LinearGradient colors={['transparent', 'rgba(0,0,0,0.35)', 'rgba(0,0,0,0.8)']} locations={[0, 0.4, 1]} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: insets.bottom + 280 }} pointerEvents="none" />
       {/* side rail (TikTok style): channel avatar with + (follow), then plain white filled icons with a shadow */}
       <View style={[{ position: 'absolute', bottom: insets.bottom + 140, alignItems: 'center', gap: 14 }, side]} pointerEvents="box-none">
         <Pressable onPress={() => toggleFollow(v)} hitSlop={6} style={{ alignItems: 'center', marginBottom: 6 }}>
@@ -180,11 +181,11 @@ const Story = React.memo(function Story({ v: v0, h, lang, title, av, live, activ
       </View>
       {/* bottom info */}
       <View style={{ position: 'absolute', left: 16, right: 16, bottom: insets.bottom + 36 }} pointerEvents="box-none">
-        <Txt bold size={15} style={{ color: '#fff' }}>{v.channel}</Txt>
-        <Txt size={14} numberOfLines={2} style={{ color: '#eee', marginTop: 4, marginEnd: 70 }}>{series.episodes.length > 1 ? v.title : title}</Txt>
+        <Txt bold size={16} style={[{ color: '#fff' }, s.tsh]}>{v.channel}</Txt>
+        <Txt size={14} numberOfLines={2} style={[{ color: '#fff', marginTop: 4, marginEnd: 70 }, s.tsh]}>{series.episodes.length > 1 ? v.title : title}</Txt>
         <Row gap={6} style={{ marginTop: 8, flexWrap: 'wrap' }}>
           {v.genres.slice(0, 3).map((g) => <View key={g} style={s.chip}><Txt size={11} style={{ color: '#fff' }}>{genreLabel(g)}</Txt></View>)}
-          {pos.d ? <Txt size={12} style={{ color: '#ccc', writingDirection: 'ltr' }}>{fmt(pos.t)} / {fmt(pos.d)}</Txt> : null}
+          {pos.d ? <Txt size={12} style={[{ color: '#eee', writingDirection: 'ltr' }, s.tsh]}>{fmt(pos.t)} / {fmt(pos.d)}</Txt> : null}
           <View style={{ flex: 1 }} />
           {series.episodes.length > 1 ? <Pressable onPress={() => setEpsOpen(true)} hitSlop={8} style={[s.chip, { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 5 }]}>
             <Ionicons name="list" size={14} color="#fff" /><Txt size={12} bold style={{ color: '#fff' }}>{t('shAllEps')}</Txt>
@@ -238,5 +239,6 @@ const s = StyleSheet.create({
   plus: { position: 'absolute', bottom: -8, width: 20, height: 20, borderRadius: 10, backgroundColor: '#e52b24', alignItems: 'center', justifyContent: 'center' },
   shadow: { shadowColor: '#000', shadowOpacity: 0.35, shadowRadius: 4, shadowOffset: { width: 0, height: 1 }, elevation: 3 },
   iconShadow: { textShadowColor: 'rgba(0,0,0,0.45)', textShadowRadius: 4, textShadowOffset: { width: 0, height: 1 } },
-  chip: { backgroundColor: 'rgba(255,255,255,0.18)', borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3 },
+  tsh: { textShadowColor: 'rgba(0,0,0,0.75)', textShadowRadius: 4, textShadowOffset: { width: 0, height: 1 } },
+  chip: { backgroundColor: 'rgba(0,0,0,0.35)', borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3 },
 });
